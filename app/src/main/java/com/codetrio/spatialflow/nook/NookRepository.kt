@@ -100,7 +100,30 @@ object NookRepository {
         awaitClose { registration.remove() }
     }
 
+    fun dayPhotos(code: String): Flow<List<NookDayPhoto>> =
+        listen(room(code).collection("dayPhotos").orderBy("ts", Query.Direction.DESCENDING).limit(6), NookDayPhoto::class.java)
+
+    fun bucket(code: String): Flow<List<NookTodo>> =
+        listen(room(code).collection("bucket").orderBy("ts"), NookTodo::class.java)
+
+    fun quiz(code: String): Flow<List<NookQuiz>> =
+        listen(room(code).collection("quiz"), NookQuiz::class.java)
+
+    suspend fun voice(code: String, id: String): String =
+        room(code).collection("voice").document(id).get().awaitResult().getString("data").orEmpty()
+
+    fun extras(code: String): Flow<List<NookExtra>> =
+        listen(room(code).collection("extras").orderBy("ts"), NookExtra::class.java)
+
     // ---------- writes ----------
+
+    suspend fun put(code: String, collection: String, id: String, data: Any) {
+        room(code).collection(collection).document(id).set(data).awaitResult()
+    }
+
+    suspend fun patch(code: String, collection: String, id: String, data: Map<String, Any>) {
+        room(code).collection(collection).document(id).set(data, SetOptions.merge()).awaitResult()
+    }
 
     suspend fun saveProfile(code: String, id: String, name: String, character: String) {
         val data = mapOf("id" to id, "name" to name, "character" to character)
@@ -127,8 +150,13 @@ object NookRepository {
         room(code).collection("messages").document(message.id).set(message).awaitResult()
     }
 
-    suspend fun saveMemory(code: String, memory: NookMemory) {
-        room(code).collection("memories").document(memory.id).set(memory).awaitResult()
+    /**
+     * Returns true when the server confirmed the save, false when it is only stored on this phone
+     * so far (no internet): Firestore keeps it and uploads it by itself later.
+     */
+    suspend fun saveMemory(code: String, memory: NookMemory): Boolean {
+        val task = room(code).collection("memories").document(memory.id).set(memory)
+        return kotlinx.coroutines.withTimeoutOrNull(10_000L) { task.awaitResult(); true } ?: false
     }
 
     suspend fun saveSong(code: String, song: NookSong) {

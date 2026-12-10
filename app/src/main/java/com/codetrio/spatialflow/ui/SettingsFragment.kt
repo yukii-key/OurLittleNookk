@@ -2565,16 +2565,6 @@ private fun SettingsMainScreen(navController: androidx.navigation.NavController)
                 },
                 {
                     SettingsCategoryItem(
-                        title = "Feedback & Bug Reports",
-                        subtitle = "Report issues, request features, export logs",
-                        icon = Icons.Rounded.BugReport,
-                        iconContainerColor = secondaryContainer,
-                        iconContentColor = onSecondaryContainer,
-                        onClick = { navController.navigate(SettingsRoute.Feedback.route) }
-                    )
-                },
-                {
-                    SettingsCategoryItem(
                         title = "About",
                         subtitle = "App version, credits, updates",
                         icon = Icons.Rounded.Info,
@@ -3069,12 +3059,6 @@ private fun AppLogoSection(isLandscape: Boolean) {
             color = MaterialTheme.colorScheme.primary,
             fontSize = fontSize.sp,
             letterSpacing = 0.sp
-        )
-        Text(
-            text = "© 2026 Shubham Karande",
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.padding(top = 4.dp)
         )
     }
 }

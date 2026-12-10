@@ -1,5 +1,8 @@
 package com.codetrio.spatialflow.nook
 
+import androidx.compose.material3.SliderDefaults
+import androidx.compose.material3.Slider
+import androidx.compose.foundation.shape.CircleShape
 import android.app.DatePickerDialog
 import android.content.ClipData
 import android.content.ClipboardManager
@@ -70,11 +73,19 @@ fun NookScreen(
     viewModel: NookViewModel,
     /** Real height of everything drawn over the bottom of this screen (nav bar + mini player). */
     bottomOverlay: Dp,
-    onPlaySong: (SongItem) -> Unit = {},
-    /** Called after a song is loaded when the user taps "watch": switch the player to video. */
-    onWatchVideo: () -> Unit = {}
+    onPlaySong: (SongItem) -> Unit = {}
 ) {
-    NookTheme {
+    val themeId by viewModel.themeId.collectAsStateWithLifecycle()
+    val darkMode by viewModel.darkMode.collectAsStateWithLifecycle()
+    val bgPath by viewModel.background.collectAsStateWithLifecycle()
+    val bgDim by viewModel.bgDim.collectAsStateWithLifecycle()
+    val bgBitmap by produceState<androidx.compose.ui.graphics.ImageBitmap?>(null, bgPath) {
+        value = bgPath?.let { path ->
+            withContext(Dispatchers.IO) { android.graphics.BitmapFactory.decodeFile(path)?.asImageBitmap() }
+        }
+    }
+
+    NookTheme(themeId, darkMode) {
         val palette = LocalNook.current
         val room by viewModel.roomCode.collectAsStateWithLifecycle()
 
@@ -99,11 +110,21 @@ fun NookScreen(
                 }
                 .background(Brush.verticalGradient(listOf(palette.bg, palette.bg2)))
         ) {
+            bgBitmap?.let { bmp ->
+                Image(
+                    bitmap = bmp,
+                    contentDescription = null,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize()
+                )
+                // A soft cover in the theme colour keeps the text readable on any picture.
+                Box(Modifier.fillMaxSize().background(palette.bg.copy(alpha = bgDim)))
+            }
             FloatingHearts()
             if (room.isBlank()) {
                 PairingScreen(onJoin = { viewModel.joinRoom(it) })
             } else {
-                NookMain(viewModel, bottomPad, onPlaySong, onWatchVideo)
+                NookMain(viewModel, bottomPad, onPlaySong)
             }
             BurstLayer(viewModel.bursts)
             ToastHost(viewModel.toasts, bottomPad)
@@ -183,7 +204,7 @@ private fun PairingScreen(onJoin: (String) -> String?) {
 // ---------------------------------------------------------------------------
 
 @Composable
-private fun NookMain(vm: NookViewModel, bottomPad: Dp, onPlaySong: (SongItem) -> Unit, onWatchVideo: () -> Unit) {
+private fun NookMain(vm: NookViewModel, bottomPad: Dp, onPlaySong: (SongItem) -> Unit) {
     val people by vm.people.collectAsStateWithLifecycle()
     val myId by vm.myId.collectAsStateWithLifecycle()
     val loaded by vm.peopleLoaded.collectAsStateWithLifecycle()
@@ -196,13 +217,40 @@ private fun NookMain(vm: NookViewModel, bottomPad: Dp, onPlaySong: (SongItem) ->
     val jar by vm.jar.collectAsStateWithLifecycle()
     val roomInfo by vm.roomInfo.collectAsStateWithLifecycle()
     val playSong = rememberSongPlayer(vm, onPlaySong)
-    val watchSong = rememberVideoPlayer(vm, onPlaySong, onWatchVideo)
 
     val me = people[myId]
     val other = people.values.firstOrNull { it.id != myId }
     var tab by rememberSaveable { mutableIntStateOf(0) }
     var showSetup by rememberSaveable { mutableStateOf(false) }
+    var showCustomize by rememberSaveable { mutableStateOf(false) }
     val needsProfile = loaded && me == null
+
+    val appContext = LocalContext.current.applicationContext
+    LaunchedEffect(roomInfo) {
+        if (roomInfo.since.isNotBlank() || roomInfo.meet.isNotBlank()) {
+            NookWidget.save(appContext, roomInfo.since, roomInfo.meet)
+        }
+    }
+
+    // A high-importance channel, so messages pop up on screen.
+    LaunchedEffect(Unit) {
+        if (android.os.Build.VERSION.SDK_INT >= 26) {
+            appContext.getSystemService(android.app.NotificationManager::class.java).createNotificationChannel(
+                android.app.NotificationChannel("nook_messages", "Nook messages",
+                    android.app.NotificationManager.IMPORTANCE_HIGH)
+            )
+        }
+    }
+
+    // Saves this phone's push address so the other phone's messages can reach it.
+    LaunchedEffect(room, myId, me != null) {
+        if (me != null) com.google.firebase.messaging.FirebaseMessaging.getInstance().token
+            .addOnSuccessListener { token ->
+                com.google.firebase.firestore.FirebaseFirestore.getInstance()
+                    .collection("rooms").document(room).collection("people").document(myId)
+                    .update("token", token)
+            }
+    }
 
     Column(
         Modifier
@@ -210,29 +258,57 @@ private fun NookMain(vm: NookViewModel, bottomPad: Dp, onPlaySong: (SongItem) ->
             .statusBarsPadding()
     ) {
         Header(me, other) { showSetup = true }
-        NowPlayingRow(people.values.toList(), myId, share, onPlay = playSong, onWatch = watchSong) { vm.setShareListening(it) }
+        NowPlayingRow(people.values.toList(), myId, share, onPlay = playSong, onCustomize = { showCustomize = true }) { vm.setShareListening(it) }
         TogetherRow(roomInfo) { field, date -> vm.saveRoomDate(field, date) }
+        if (roomInfo.ourSong.isNotBlank()) {
+            Box(Modifier.padding(horizontal = 14.dp)) {
+                Pill(onClick = { playSong(roomInfo.ourSong, roomInfo.ourSongUrl) }) {
+                    Text("📌 Our song: ${roomInfo.ourSong}  ▶", color = LocalNook.current.ink, fontSize = 12.sp)
+                }
+            }
+        }
+        // Plays our song once when the Nook is opened on the anniversary.
+        val context = androidx.compose.ui.platform.LocalContext.current
+        LaunchedEffect(roomInfo) {
+            val date = today()
+            val prefs = context.getSharedPreferences("nook", android.content.Context.MODE_PRIVATE)
+            if (roomInfo.ourSong.isNotBlank() && roomInfo.since.isNotBlank() && roomInfo.since < date &&
+                roomInfo.since.takeLast(5) == date.takeLast(5) && prefs.getString("anniv_played", "") != date
+            ) {
+                prefs.edit().putString("anniv_played", date).apply()
+                playSong(roomInfo.ourSong, roomInfo.ourSongUrl)
+            }
+        }
 
         Row(
             Modifier
                 .fillMaxWidth()
+                .horizontalScroll(rememberScrollState())
                 .padding(horizontal = 14.dp, vertical = 8.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            TabButton("💌 Chat", tab == 0, Modifier.weight(1f)) { tab = 0 }
-            TabButton("📸 Memories", tab == 1, Modifier.weight(1f)) { tab = 1 }
-            TabButton("🎵 Playlist", tab == 2, Modifier.weight(1f)) { tab = 2 }
-            TabButton("✨ Fun", tab == 3, Modifier.weight(1f)) { tab = 3 }
+            TabButton("💌 Chat", tab == 0, Modifier) { tab = 0 }
+            TabButton("📸 Memories", tab == 1, Modifier) { tab = 1 }
+            TabButton("🎵 Playlist", tab == 2, Modifier) { tab = 2 }
+            TabButton("✨ Fun", tab == 3, Modifier) { tab = 3 }
+            TabButton("🌼 Today", tab == 4, Modifier) { tab = 4 }
+            TabButton("💫 More", tab == 5, Modifier) { tab = 5 }
         }
 
         Box(Modifier.weight(1f)) {
             when (tab) {
-                0 -> MessagesTab(vm, people, myId, messages, bottomPad)
+                0 -> MessagesTab(vm, people, myId, messages, bottomPad, playSong)
                 1 -> MemoriesTab(vm, people, myId, memories, bottomPad, playSong)
                 2 -> PlaylistTab(vm, people, myId, songs, bottomPad, playSong)
+                5 -> if (loaded) MoreTab(vm, myId, roomInfo.since, memories, bottomPad)
+                4 -> if (loaded) TodayTab(vm, people, myId, memories, bottomPad)
                 else -> FunTab(vm, people, myId, daily, jar, bottomPad)
             }
         }
+    }
+
+    if (showCustomize) {
+        CustomizeDialog(vm) { showCustomize = false }
     }
 
     if (showSetup || needsProfile) {
@@ -326,7 +402,7 @@ private fun NowPlayingRow(
     myId: String,
     share: Boolean,
     onPlay: (String, String) -> Unit,
-    onWatch: (String, String) -> Unit,
+    onCustomize: () -> Unit,
     onToggleShare: (Boolean) -> Unit
 ) {
     val p = LocalNook.current
@@ -342,20 +418,19 @@ private fun NowPlayingRow(
         horizontalArrangement = Arrangement.spacedBy(6.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
+        Pill(onClick = onCustomize) {
+            Text("🎨 Customize", color = p.ink, fontSize = 12.sp)
+        }
         listening.forEach { person ->
-            val who = if (person.id == myId) "You" else person.name
+            val mood = if (person.dayMoodDate == today()) " ${person.dayMood}" else ""
+            val who = (if (person.id == myId) "You" else person.name) + mood
             val icon = if (person.songPlaying) "🎵" else "⏸"
             Pill {
                 Text("$icon $who: ${person.song}", color = p.ink, fontSize = 12.sp)
                 Text(
-                    "  🎧 play",
+                    if (person.id == myId) "  🎧 play" else "  🎧 join",
                     color = p.pink2, fontSize = 12.sp, fontWeight = FontWeight.Bold,
                     modifier = Modifier.clickable { onPlay(person.song, person.songUrl) }
-                )
-                Text(
-                    "  🎬 watch",
-                    color = p.pink2, fontSize = 12.sp, fontWeight = FontWeight.Bold,
-                    modifier = Modifier.clickable { onWatch(person.song, person.songUrl) }
                 )
                 if (person.songUrl.startsWith("https://")) {
                     Text(
@@ -392,7 +467,8 @@ private fun MessagesTab(
     people: Map<String, NookPerson>,
     myId: String,
     messages: List<NookMessage>,
-    bottomPad: Dp
+    bottomPad: Dp,
+    playSong: (String, String) -> Unit
 ) {
     val p = LocalNook.current
     var text by rememberSaveable { mutableStateOf("") }
@@ -429,7 +505,7 @@ private fun MessagesTab(
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 items(newestFirst, key = { it.id }) { m ->
-                    MessageItem(m, mine = m.by == myId, person = people[m.by])
+                    MessageItem(m, mine = m.by == myId, person = people[m.by], playSong = playSong, vm = vm)
                 }
             }
         }
@@ -455,21 +531,28 @@ private fun MessagesTab(
                         EmojiChip(m, selected = mood == m) { mood = if (mood == m) "" else m }
                     }
                 }
-                Spacer(Modifier.width(6.dp))
+            }
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                VoiceButton(vm)
+                DoodleButton(vm)
                 Text(
-                    "🤗 hug", color = p.pink2, fontSize = 13.sp, fontWeight = FontWeight.Bold,
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(14.dp))
-                        .clickable { vm.sendSticker("hug") }
-                        .padding(6.dp)
+                    "🎵 dedicate", color = p.pink2, fontSize = 13.sp, fontWeight = FontWeight.Bold,
+                    modifier = Modifier.clickable { if (vm.dedicate(text)) text = "" }.padding(6.dp)
                 )
-                Text(
-                    "💋 kiss", color = p.pink2, fontSize = 13.sp, fontWeight = FontWeight.Bold,
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(14.dp))
-                        .clickable { vm.sendSticker("kiss") }
-                        .padding(6.dp)
-                )
+                NookStickers.all.forEach { sticker ->
+                    Text(
+                        sticker.chip, color = p.pink2, fontSize = 13.sp, fontWeight = FontWeight.Bold,
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(14.dp))
+                            .clickable { vm.sendSticker(sticker.type) }
+                            .padding(6.dp)
+                    )
+                }
             }
             Spacer(Modifier.height(6.dp))
             Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -496,11 +579,40 @@ private fun MessagesTab(
 }
 
 @Composable
-private fun MessageItem(m: NookMessage, mine: Boolean, person: NookPerson?) {
+private fun MessageItem(m: NookMessage, mine: Boolean, person: NookPerson?, playSong: (String, String) -> Unit, vm: NookViewModel) {
     val p = LocalNook.current
     val name = if (mine) "You" else person?.name ?: "Someone"
 
-    if (m.type == "hug" || m.type == "kiss") {
+    if (m.type == "doodle") {
+        Box(Modifier.fillMaxWidth(), contentAlignment = if (mine) Alignment.CenterEnd else Alignment.CenterStart) {
+            DoodleBubble(m.text, name)
+        }
+        return
+    }
+
+    if (m.type == "voice") {
+        Box(Modifier.fillMaxWidth(), contentAlignment = if (mine) Alignment.CenterEnd else Alignment.CenterStart) {
+            VoiceBubble(vm, m, name)
+        }
+        return
+    }
+
+    if (m.type == "song") {
+        Column(
+            Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(p.card)
+                .border(2.dp, p.pink2, RoundedCornerShape(20.dp))
+                .clickable { playSong(m.song, m.songUrl) }.padding(14.dp),
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            Text("💝 $name dedicated a song", color = p.soft, fontSize = 12.sp)
+            Text("▶ ${m.song}", color = p.ink, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+            if (m.text.isNotBlank()) Text(m.text, color = p.ink, fontSize = 14.sp)
+        }
+        return
+    }
+
+    val sticker = NookStickers.byType(m.type)
+    if (sticker != null) {
         val wiggle by rememberInfiniteTransition(label = "wiggle").animateFloat(
             initialValue = -8f, targetValue = 8f,
             animationSpec = infiniteRepeatable(tween(1200), RepeatMode.Reverse),
@@ -508,11 +620,11 @@ private fun MessageItem(m: NookMessage, mine: Boolean, person: NookPerson?) {
         )
         Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
             Text(
-                if (m.type == "hug") "🤗" else "💋",
+                sticker.emoji,
                 fontSize = 44.sp,
                 modifier = Modifier.graphicsLayer { rotationZ = wiggle }
             )
-            Text("$name sent a ${m.type}", color = p.soft, fontSize = 13.sp)
+            Text("$name sent ${sticker.phrase}", color = p.soft, fontSize = 13.sp)
         }
         return
     }
@@ -582,6 +694,8 @@ private fun MemoriesTab(
     var note by rememberSaveable { mutableStateOf("") }
     var emoji by rememberSaveable { mutableStateOf("💖") }
     var date by rememberSaveable { mutableStateOf(isoDate.format(Date())) }
+    var editing by remember { mutableStateOf<NookMemory?>(null) }
+    editing?.let { EditMemoryDialog(vm, it) { editing = null } }
     var pendingDelete by remember { mutableStateOf<String?>(null) }
     val photoUris = remember { mutableStateListOf<Uri>() }
     var songText by rememberSaveable { mutableStateOf("") }
@@ -774,6 +888,8 @@ private fun MemoriesTab(
                         }
                     }
                     Spacer(Modifier.height(8.dp))
+                    Pill(onClick = { editing = m }) { Text("✏️ Edit", color = p.ink, fontSize = 12.sp) }
+                    Spacer(Modifier.height(6.dp))
                     val liked = myId in m.hearts
                     Pill(onClick = { vm.toggleHeart(m.id, !liked) }) {
                         Text(
@@ -871,37 +987,6 @@ private fun rememberSongPlayer(vm: NookViewModel, onPlaySong: (SongItem) -> Unit
     }
 }
 
-/**
- * Like [rememberSongPlayer], but also flips the player to its Video mode and opens it, so one tap
- * on "watch" shows the music video (the app's own Song/Video switch does the actual playback).
- */
-@Composable
-private fun rememberVideoPlayer(
-    vm: NookViewModel,
-    onPlaySong: (SongItem) -> Unit,
-    onWatchVideo: () -> Unit
-): (String, String) -> Unit {
-    val scope = rememberCoroutineScope()
-    val latestPlay by rememberUpdatedState(onPlaySong)
-    val latestWatch by rememberUpdatedState(onWatchVideo)
-    return remember(vm) {
-        { label: String, link: String ->
-            scope.launch {
-                val song = try { NookSongPlayer.resolve(label, link) } catch (_: Exception) { null }
-                if (song == null) {
-                    vm.toast("Couldn’t find that song 🥺")
-                } else {
-                    vm.toast("🎬 $label")
-                    latestPlay(song)
-                    delay(450) // let the player load the song before opening it
-                    latestWatch()
-                }
-            }
-            Unit
-        }
-    }
-}
-
 @Composable
 private fun PlaylistTab(
     vm: NookViewModel,
@@ -914,6 +999,8 @@ private fun PlaylistTab(
     val p = LocalNook.current
     var typed by rememberSaveable { mutableStateOf("") }
     var pendingDelete by remember { mutableStateOf<String?>(null) }
+
+    var filter by rememberSaveable { mutableStateOf("") }
 
     LazyColumn(
         Modifier.fillMaxSize(),
@@ -954,7 +1041,17 @@ private fun PlaylistTab(
             }
         }
 
-        items(songs, key = { it.id }) { s ->
+        item {
+            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                SongTags.forEach { tag ->
+                    Pill(onClick = { filter = if (filter == tag) "" else tag }) {
+                        Text(if (filter == tag) "✓ $tag" else tag, color = p.ink, fontSize = 12.sp)
+                    }
+                }
+            }
+        }
+
+        items(songs.filter { filter.isEmpty() || filter in it.tags }, key = { it.id }) { s ->
             val who = if (s.by == myId) "you" else people[s.by]?.name ?: "someone"
             val shape = RoundedCornerShape(16.dp)
             Row(
@@ -972,7 +1069,14 @@ private fun PlaylistTab(
                 Column(Modifier.weight(1f)) {
                     Text(s.song, color = p.ink, fontSize = 15.sp, fontWeight = FontWeight.Bold)
                     Text("added by $who", color = p.soft, fontSize = 12.sp)
+                    // Tap an emoji to tag or untag this song.
+                    Row {
+                        SongTags.forEach { tag ->
+                            EmojiChip(tag.substringBefore(' '), selected = tag in s.tags) { vm.toggleTag(s, tag) }
+                        }
+                    }
                 }
+                Text("📌", modifier = Modifier.clickable { vm.pinOurSong(s) }.padding(8.dp))
                 if (s.by == myId) {
                     Text(
                         "✕", color = p.ink.copy(alpha = 0.6f),
@@ -1132,6 +1236,116 @@ private fun SetupDialog(
 }
 
 // ---------------------------------------------------------------------------
+// Customize: themes and background picture (saved on this phone only)
+// ---------------------------------------------------------------------------
+
+@Composable
+private fun CustomizeDialog(vm: NookViewModel, onDismiss: () -> Unit) {
+    val p = LocalNook.current
+    val themeId by vm.themeId.collectAsStateWithLifecycle()
+    val darkMode by vm.darkMode.collectAsStateWithLifecycle()
+    val bgPath by vm.background.collectAsStateWithLifecycle()
+    val bgDim by vm.bgDim.collectAsStateWithLifecycle()
+    val pickBackground = rememberLauncherForActivityResult(
+        ActivityResultContracts.PickVisualMedia()
+    ) { uri -> if (uri != null) vm.setBackground(uri) }
+
+    Dialog(onDismissRequest = onDismiss) {
+        val shape = RoundedCornerShape(26.dp)
+        Column(
+            Modifier
+                .clip(shape)
+                .background(p.card)
+                .verticalScroll(rememberScrollState())
+                .padding(20.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Text("Make it yours 🎨", color = p.ink, fontSize = 22.sp, fontWeight = FontWeight.Bold)
+            Text("These choices are only on your phone.", color = p.soft, fontSize = 12.sp)
+
+            Text("Theme", color = p.ink, fontSize = 14.sp, fontWeight = FontWeight.Bold)
+            Row(
+                Modifier.horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                NookThemes.all.forEach { def ->
+                    ThemeSwatch(def, selected = def.id == themeId) { vm.setTheme(def.id) }
+                }
+            }
+
+            Text("Light or dark", color = p.ink, fontSize = 14.sp, fontWeight = FontWeight.Bold)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                listOf("auto" to "🌗 Auto", "light" to "☀️ Light", "dark" to "🌙 Dark").forEach { (key, label) ->
+                    val chipShape = RoundedCornerShape(14.dp)
+                    Text(
+                        label,
+                        color = if (darkMode == key) Color.White else p.ink,
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.Bold,
+                        modifier = Modifier
+                            .clip(chipShape)
+                            .background(if (darkMode == key) p.pink2 else p.bg)
+                            .border(2.dp, if (darkMode == key) p.pink2 else p.line, chipShape)
+                            .clickable { vm.setDarkMode(key) }
+                            .padding(horizontal = 12.dp, vertical = 6.dp)
+                    )
+                }
+            }
+
+            Text("Background picture", color = p.ink, fontSize = 14.sp, fontWeight = FontWeight.Bold)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                NookButton(if (bgPath == null) "🖼 Choose picture" else "🖼 Change") {
+                    pickBackground.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+                }
+                if (bgPath != null) {
+                    NookButton("✕ Remove", background = p.soft) { vm.clearBackground() }
+                }
+            }
+            if (bgPath != null) {
+                Text("Cover (higher = easier to read)", color = p.soft, fontSize = 12.sp)
+                Slider(
+                    value = bgDim,
+                    onValueChange = { vm.setBackgroundDim(it) },
+                    valueRange = 0.15f..0.9f,
+                    colors = SliderDefaults.colors(
+                        thumbColor = p.pink2,
+                        activeTrackColor = p.pink2,
+                        inactiveTrackColor = p.line
+                    )
+                )
+            }
+
+            NookButton("Done 💖", onClick = onDismiss)
+        }
+    }
+}
+
+@Composable
+private fun ThemeSwatch(def: NookThemeDef, selected: Boolean, onClick: () -> Unit) {
+    val p = LocalNook.current
+    val pal = def.light
+    Column(
+        horizontalAlignment = Alignment.CenterHorizontally,
+        modifier = Modifier
+            .clip(RoundedCornerShape(16.dp))
+            .clickable(onClick = onClick)
+            .padding(4.dp)
+    ) {
+        Box(
+            Modifier
+                .size(52.dp)
+                .clip(CircleShape)
+                .background(Brush.linearGradient(listOf(pal.bg2, pal.pink2)))
+                .border(if (selected) 3.dp else 1.dp, if (selected) p.pink2 else p.line, CircleShape),
+            contentAlignment = Alignment.Center
+        ) {
+            Text(def.emoji, fontSize = 22.sp)
+        }
+        Text(def.label, color = p.ink, fontSize = 11.sp, maxLines = 1)
+    }
+}
+
+// ---------------------------------------------------------------------------
 // Small shared pieces
 // ---------------------------------------------------------------------------
 
@@ -1196,10 +1410,10 @@ private fun TabButton(label: String, selected: Boolean, modifier: Modifier, onCl
             .background(if (selected) p.pink else p.card)
             .border(2.dp, if (selected) p.pink else p.line, shape)
             .clickable(onClick = onClick)
-            .padding(vertical = 8.dp),
+            .padding(horizontal = 16.dp, vertical = 8.dp),
         contentAlignment = Alignment.Center
     ) {
-        Text(label, color = if (selected) Color.White else p.ink, fontWeight = FontWeight.Bold, fontSize = 13.sp, maxLines = 1)
+        Text(label, color = if (selected) Color.White else p.ink, fontWeight = FontWeight.Bold, fontSize = 13.sp, maxLines = 1, softWrap = false)
     }
 }
 

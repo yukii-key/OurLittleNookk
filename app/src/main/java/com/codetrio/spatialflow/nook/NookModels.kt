@@ -13,7 +13,9 @@ data class NookPerson(
     val songTs: Long = 0L,
     val songPlaying: Boolean = false,
     /** Time of the last "thinking of you" heartbeat this person sent. */
-    val pulseTs: Long = 0L
+    val pulseTs: Long = 0L,
+    val dayMood: String = "",
+    val dayMoodDate: String = ""
 )
 
 data class NookMessage(
@@ -23,7 +25,9 @@ data class NookMessage(
     /** "msg", "hug" or "kiss" */
     val type: String = "msg",
     val mood: String = "",
-    val ts: Long = 0L
+    val ts: Long = 0L,
+    val song: String = "",
+    val songUrl: String = ""
 )
 
 data class NookMemory(
@@ -41,7 +45,8 @@ data class NookMemory(
     /** Optional https link to play the song (only set for songs played from YouTube Music). */
     val songUrl: String = "",
     /** Ids of the people who gave this memory a heart. */
-    val hearts: List<String> = emptyList()
+    val hearts: List<String> = emptyList(),
+    val place: String = ""
 )
 
 /** A song in the shared "Our Playlist". */
@@ -51,13 +56,16 @@ data class NookSong(
     /** "Title – Artist" */
     val song: String = "",
     val songUrl: String = "",
-    val ts: Long = 0L
+    val ts: Long = 0L,
+    val tags: List<String> = emptyList()
 )
 
 /** Dates you both see on the top of the Nook (yyyy-MM-dd, empty if not set). */
 data class NookRoomInfo(
     val since: String = "",
-    val meet: String = ""
+    val meet: String = "",
+    val ourSong: String = "",
+    val ourSongUrl: String = ""
 )
 
 /** One day of the "Daily Question" game. [id] is the date (yyyy-MM-dd), [answers] maps person id to answer. */
@@ -75,3 +83,7 @@ data class NookJarNote(
     val ts: Long = 0L,
     val openedTs: Long = 0L
 )
+
+data class NookDayPhoto(val id: String = "", val by: String = "", val date: String = "", val photo: String = "", val ts: Long = 0L)
+
+data class NookTodo(val id: String = "", val text: String = "", val done: Boolean = false, val ts: Long = 0L)

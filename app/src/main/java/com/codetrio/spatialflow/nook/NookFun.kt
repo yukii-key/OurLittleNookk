@@ -70,6 +70,7 @@ internal fun FunTab(
     ) {
         item { HeartbeatCard(vm, people.values.firstOrNull { it.id != myId }) }
         item { DailyQuestionCard(vm, people, myId, daily) }
+        item { QuizCard(vm, myId, people.values.firstOrNull { it.id != myId }) }
         item { LoveJarCard(vm, myId, jar) }
         item { DateIdeaCard() }
         if (past.isNotEmpty()) {
