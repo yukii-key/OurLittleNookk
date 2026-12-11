@@ -154,7 +154,7 @@ object DeviceLogManager {
 
     fun getExportText(entries: List<LogcatEntry>): String {
         return buildString {
-            appendLine("=== SpatialFlow App Logs (PID: $myPid) ===")
+            appendLine("=== Our Little Nook App Logs (PID: $myPid) ===")
             appendLine("Entries: ${entries.size}")
             appendLine()
             entries.forEach { entry ->

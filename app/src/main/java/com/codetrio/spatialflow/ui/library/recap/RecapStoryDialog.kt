@@ -780,7 +780,7 @@ fun RecapStoryDialog(
                                             bitmap = bmp,
                                             fileName = "SpatialFlow_Recap_${System.currentTimeMillis()}"
                                         )
-                                        Toast.makeText(context, "Saved to Gallery (Pictures/SpatialFlow)", Toast.LENGTH_SHORT).show()
+                                        Toast.makeText(context, "Saved to Gallery (Pictures/Our Little Nook)", Toast.LENGTH_SHORT).show()
                                     } catch (e: Exception) {
                                         Toast.makeText(context, "Failed to save: ${e.message}", Toast.LENGTH_SHORT).show()
                                     } finally {
@@ -834,10 +834,10 @@ fun RecapStoryDialog(
                                         val shareIntent = Intent(Intent.ACTION_SEND).apply {
                                              type = "image/png"
                                              putExtra(Intent.EXTRA_STREAM, uri)
-                                             putExtra(Intent.EXTRA_TEXT, "✨ Check out my Listening Recap on SpatialFlow!")
+                                             putExtra(Intent.EXTRA_TEXT, "✨ Check out my Listening Recap on Our Little Nook!")
                                              addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
                                         }
-                                        context.startActivity(Intent.createChooser(shareIntent, "My SpatialFlow Recap"))
+                                        context.startActivity(Intent.createChooser(shareIntent, "My Our Little Nook Recap"))
                                     } catch (e: Exception) {
                                         Toast.makeText(context, "Failed to share: ${e.message}", Toast.LENGTH_SHORT).show()
                                     } finally {
@@ -1111,7 +1111,7 @@ fun RecapSaveDestinationDialog(
                                     color = MaterialTheme.colorScheme.onSurface
                                 )
                                 Text(
-                                    text = "Saves directly in SpatialFlow with attached cover art",
+                                    text = "Saves directly in Our Little Nook with attached cover art",
                                     fontSize = 11.sp,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
@@ -1131,7 +1131,7 @@ fun RecapSaveDestinationDialog(
                                     context, palette, periodSubtitle, recap.topSongs.firstOrNull()?.thumbnailUrl
                                 )
                                 val galleryUri = RecapCoverArtGenerator.exportToGallery(context, bitmap, "SpatialFlow_Recap_$periodLabel")
-                                val playlistTitle = "SpatialFlow Recap $periodLabel"
+                                val playlistTitle = "Our Little Nook Recap $periodLabel"
                                 viewModel?.createYouTubePlaylistWithSongs(playlistTitle, topSongItems) { success, _ ->
                                     isSaving = false
                                     onDismissRequest()
@@ -1206,7 +1206,7 @@ fun RecapSaveDestinationDialog(
                                 val fileUri = RecapCoverArtGenerator.saveCoverToFile(context, bitmap, "recap_${periodLabel.lowercase(Locale.ROOT)}")
                                 val galleryUri = RecapCoverArtGenerator.exportToGallery(context, bitmap, "SpatialFlow_Recap_$periodLabel")
                                 viewModel?.createLocalPlaylistWithSongs("Recap $periodLabel", topSongItems, thumbnailUrl = fileUri)
-                                viewModel?.createYouTubePlaylistWithSongs("SpatialFlow Recap $periodLabel", topSongItems) { _, _ -> }
+                                viewModel?.createYouTubePlaylistWithSongs("Our Little Nook Recap $periodLabel", topSongItems) { _, _ -> }
                                 onPlaylistSaved()
                                 isSaving = false
                                 onDismissRequest()

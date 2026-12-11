@@ -394,7 +394,7 @@ fun AboutScreen(
                     icon = Icons.Rounded.GraphicEq,
                     category = "Audio Engine",
                     title = "ExoPlayer $media3Version",
-                    subtitle = "SpatialFlow • 32-bit Float",
+                    subtitle = "Our Little Nook • 32-bit Float",
                     badge = "MEDIA3",
                     modifier = Modifier.weight(1f)
                 )

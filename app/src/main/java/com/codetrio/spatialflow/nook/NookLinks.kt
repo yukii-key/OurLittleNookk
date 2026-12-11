@@ -20,7 +20,7 @@ object NookLinks {
 
     data class SongLink(val videoId: String, val title: String, val artist: String)
 
-    private val ID_REGEX = Regex("[A-Za-z0-9_-]{6,20}")
+    private val ID_REGEX = Regex("[A-Za-z0-9_-]{6,40}")
 
     fun song(videoId: String, title: String, artist: String): String {
         val t = Uri.encode(title.take(80))
@@ -42,8 +42,8 @@ object NookLinks {
 
     /** Finds the video id inside any of our links or a YouTube link. */
     fun extractVideoId(url: String): String? =
-        Regex("[?&]v=([A-Za-z0-9_-]{6,20})").find(url)?.groupValues?.get(1)
-            ?: Regex("song/([A-Za-z0-9_-]{6,20})").find(url)?.groupValues?.get(1)
+        Regex("[?&]v=([A-Za-z0-9_-]{6,40})(?=[&#]|$)").find(url)?.groupValues?.get(1)
+            ?: Regex("song/([A-Za-z0-9_-]{6,40})").find(url)?.groupValues?.get(1)
 
     fun toSong(link: SongLink): SongItem = SongItem.createOnlineSong(
         videoId = link.videoId,

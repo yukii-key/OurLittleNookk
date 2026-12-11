@@ -37,7 +37,7 @@ object SourcePoolClient {
             val requestBuilder = Request.Builder()
                 .url(url)
                 .header("Accept", "application/json")
-                .header("User-Agent", "SpatialFlow/${BuildConfig.VERSION_NAME} (Android)")
+                .header("User-Agent", "Our Little Nook/${BuildConfig.VERSION_NAME} (Android)")
 
             if (context != null) {
                 SourcePoolSecurityHandshake.buildHandshakeHeaders(context).forEach { (k, v) ->
@@ -74,7 +74,7 @@ object SourcePoolClient {
             val requestBuilder = Request.Builder()
                 .url(targetUrl)
                 .header("Accept", "application/json")
-                .header("User-Agent", "SpatialFlow/${BuildConfig.VERSION_NAME} (Android)")
+                .header("User-Agent", "Our Little Nook/${BuildConfig.VERSION_NAME} (Android)")
                 .header("X-Pool-Client", "v2")
 
             if (isCustomKey) {
@@ -110,7 +110,7 @@ object SourcePoolClient {
             val requestBuilder = Request.Builder()
                 .url(url)
                 .header("Accept", "application/json")
-                .header("User-Agent", "SpatialFlow/${BuildConfig.VERSION_NAME} (Android)")
+                .header("User-Agent", "Our Little Nook/${BuildConfig.VERSION_NAME} (Android)")
                 .header("X-Pool-Client", "v2")
 
             if (context != null) {

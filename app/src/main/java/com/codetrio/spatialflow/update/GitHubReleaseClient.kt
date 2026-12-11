@@ -23,7 +23,7 @@ class GitHubReleaseClient(private val owner: String, private val repo: String) {
             val url = URL(apiUrl)
             val connection = url.openConnection() as HttpURLConnection
             connection.requestMethod = "GET"
-            connection.setRequestProperty("User-Agent", "SpatialFlow-UpdateChecker")
+            connection.setRequestProperty("User-Agent", "Our Little Nook-UpdateChecker")
             connection.connectTimeout = 10000
             connection.readTimeout = 10000
 
@@ -74,7 +74,7 @@ class GitHubReleaseClient(private val owner: String, private val repo: String) {
             conn.instanceFollowRedirects = false
             conn.connectTimeout = 8000
             conn.readTimeout = 8000
-            conn.setRequestProperty("User-Agent", "SpatialFlow-UpdateChecker")
+            conn.setRequestProperty("User-Agent", "Our Little Nook-UpdateChecker")
 
             val location = conn.getHeaderField("Location")
             conn.disconnect()
@@ -141,7 +141,7 @@ class GitHubReleaseClient(private val owner: String, private val repo: String) {
             val url = URL(apiUrl)
             val connection = url.openConnection() as HttpURLConnection
             connection.requestMethod = "GET"
-            connection.setRequestProperty("User-Agent", "SpatialFlow-UpdateChecker")
+            connection.setRequestProperty("User-Agent", "Our Little Nook-UpdateChecker")
             connection.connectTimeout = 10000
             connection.readTimeout = 10000
 

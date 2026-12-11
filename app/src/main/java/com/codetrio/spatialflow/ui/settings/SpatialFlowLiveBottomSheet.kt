@@ -131,7 +131,7 @@ fun SpatialFlowLiveBottomSheet(
 
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = "SpatialFlow Live",
+                        text = "Our Little Nook Live",
                         style = MaterialTheme.typography.titleLarge,
                         fontWeight = FontWeight.Bold,
                         color = MaterialTheme.colorScheme.onSurface

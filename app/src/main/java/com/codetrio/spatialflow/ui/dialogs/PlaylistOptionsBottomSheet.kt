@@ -167,7 +167,7 @@ fun PlaylistOptionsBottomSheet(
                             val shareIntent = Intent(Intent.ACTION_SEND).apply {
                                 type = "text/plain"
                                 putExtra(Intent.EXTRA_SUBJECT, title)
-                                putExtra(Intent.EXTRA_TEXT, "Listen to '$title' on SpatialFlow")
+                                putExtra(Intent.EXTRA_TEXT, "Listen to '$title' on Our Little Nook")
                             }
                             context.startActivity(Intent.createChooser(shareIntent, "Share Playlist"))
                             onDismiss()

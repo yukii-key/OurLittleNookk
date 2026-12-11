@@ -214,14 +214,14 @@ object RecapImageComposer {
             applyTitle(weight = 600, width = 105f)
             letterSpacing = 0.05f
         }
-        canvas.drawText("SpatialFlow Music", 70f + logoSize + 14f, footerY - 4f, footerTextPaint)
+        canvas.drawText("Our Little Nook Music", 70f + logoSize + 14f, footerY - 4f, footerTextPaint)
 
         val brandWatermarkPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
             color = ColorUtils.setAlphaComponent(onSurfColor, 130)
             textSize = 24f
             applyBody(weight = 450, width = 100f)
         }
-        val brandingRight = "SpatialFlow"
+        val brandingRight = "Our Little Nook"
         canvas.drawText(brandingRight, POSTER_WIDTH - 70f - brandWatermarkPaint.measureText(brandingRight), footerY - 4f, brandWatermarkPaint)
 
         bitmap

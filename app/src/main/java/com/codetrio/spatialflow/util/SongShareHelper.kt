@@ -187,7 +187,7 @@ object SongShareHelper {
     fun copyShareLink(context: Context, shareUrl: String) {
         try {
             val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? android.content.ClipboardManager
-            val clip = android.content.ClipData.newPlainText("SpatialFlow Song Link", shareUrl)
+            val clip = android.content.ClipData.newPlainText("Our Little Nook Song Link", shareUrl)
             clipboard?.setPrimaryClip(clip)
             SnackbarController.showMessage("Link copied to clipboard")
         } catch (e: Exception) {

@@ -83,7 +83,7 @@ import com.google.zxing.qrcode.QRCodeWriter
 private const val GITHUB_REPO_URL = "https://github.com/MythicalSHUB/SpatialFlow"
 private const val KOFI_URL = "https://ko-fi.com/mythicalshub"
 private const val UPI_VPA = "shubhamjkarande@okicici"
-private const val UPI_PAYEE_NAME = "SpatialFlow Developer"
+private const val UPI_PAYEE_NAME = "Our Little Nook Developer"
 
 /**
  * Material 3 Expressive Support Bottom Sheet.
@@ -162,7 +162,7 @@ fun SupportBottomSheet(
                     Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxSize()) {
                         Icon(
                             imageVector = Icons.Rounded.Favorite,
-                            contentDescription = "Support SpatialFlow",
+                            contentDescription = "Support Our Little Nook",
                             tint = MaterialTheme.colorScheme.onPrimaryContainer,
                             modifier = Modifier.size(28.dp)
                         )
@@ -177,7 +177,7 @@ fun SupportBottomSheet(
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         Text(
-                            text = "Support SpatialFlow",
+                            text = "Support Our Little Nook",
                             style = MaterialTheme.typography.titleLarge,
                             fontWeight = FontWeight.Bold,
                             color = MaterialTheme.colorScheme.onSurface,
@@ -267,7 +267,7 @@ fun SupportBottomSheet(
                                 color = MaterialTheme.colorScheme.onSurface
                             )
                             Text(
-                                text = "Free & helps more people discover SpatialFlow",
+                                text = "Free & helps more people discover Our Little Nook",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )

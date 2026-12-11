@@ -456,7 +456,7 @@ fun LastFmSettingsScreen(
                         headlineContent = { Text("Sync Loved Tracks", style = MaterialTheme.typography.bodyLarge) },
                         supportingContent = {
                             Text(
-                                "Liking a song in SpatialFlow automatically adds it to your Loved Tracks on Last.fm",
+                                "Liking a song in Our Little Nook automatically adds it to your Loved Tracks on Last.fm",
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -570,7 +570,7 @@ fun LastFmSettingsScreen(
                                 verticalArrangement = Arrangement.spacedBy(12.dp)
                             ) {
                                 Text(
-                                    text = "SpatialFlow includes official default Last.fm credentials. If you prefer to use your own personal API Application, specify your API key and secret below.",
+                                    text = "Our Little Nook includes official default Last.fm credentials. If you prefer to use your own personal API Application, specify your API key and secret below.",
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )

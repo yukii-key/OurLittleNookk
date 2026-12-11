@@ -102,7 +102,7 @@ class TidalProgressiveDashDataSource(
             .url(url)
             .header("Accept", "audio/flac,audio/*,*/*;q=0.8")
             .header("Accept-Encoding", "identity")
-            .header("User-Agent", "SpatialFlow/${BuildConfig.VERSION_NAME}")
+            .header("User-Agent", "Our Little Nook/${BuildConfig.VERSION_NAME}")
             .get()
             .build()
         return try {

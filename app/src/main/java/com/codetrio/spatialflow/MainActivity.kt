@@ -343,44 +343,6 @@ class MainActivity : AppCompatActivity() {
                     )
                 }
 
-                if (showTelegramDialog) {
-                    TelegramJoinDialog(
-                        onDismiss = {
-                            val tgPrefs = getSharedPreferences("telegram_prefs", MODE_PRIVATE)
-                            tgPrefs.edit().putBoolean("has_shown_join_dialog", true).apply()
-                            showTelegramDialog = false
-                        },
-                        onJoin = {
-                            val tgPrefs = getSharedPreferences("telegram_prefs", MODE_PRIVATE)
-                            tgPrefs.edit().putBoolean("has_shown_join_dialog", true).apply()
-                            showTelegramDialog = false
-                            try {
-                                com.codetrio.spatialflow.util.TelegramHelper.openTelegram(this@MainActivity, domain = "SpatialFlow")
-                            } catch (e: Exception) {
-                                android.widget.Toast.makeText(this@MainActivity, "Could not open Telegram", android.widget.Toast.LENGTH_SHORT).show()
-                            }
-                        }
-                    )
-                }
-
-                if (showSupportBottomSheet) {
-                    com.codetrio.spatialflow.ui.settings.SupportBottomSheet(
-                        isSupporter = isSupporter,
-                        onDismissRequest = { showSupportBottomSheet = false },
-                        onOpenSupportSite = {
-                            try {
-                                prefs.edit()
-                                    .putBoolean("awaiting_supporter_reward", true)
-                                    .putLong("supporter_reward_launch_time", System.currentTimeMillis())
-                                    .apply()
-                                val intent = Intent(Intent.ACTION_VIEW, Uri.parse("https://supportspatialflow.vercel.app/"))
-                                this@MainActivity.startActivity(intent)
-                            } catch (_: Exception) {
-                                android.widget.Toast.makeText(this@MainActivity, "Could not open browser", android.widget.Toast.LENGTH_SHORT).show()
-                            }
-                        }
-                    )
-                }
                 crashLog?.let { log ->
                     CrashReportBottomSheet(
                         crashLog = log,
@@ -973,7 +935,14 @@ class MainActivity : AppCompatActivity() {
                                         NookScreen(
                                             viewModel = nookViewModel,
                                             bottomOverlay = nookNavVisible + nookMini,
-                                            onPlaySong = { playerViewModel.playSong(it) }
+                                            onPlaySong = { playerViewModel.playSong(it) },
+                                            onJoinSong = { song, target ->
+                                                playerViewModel.playSong(song)
+                                                // Once the song is really playing, jump to where your person is.
+                                                lifecycleScope.launch {
+                                                    song.videoId?.let { playerViewModel.seekWhenReady(it, target) }
+                                                }
+                                            }
                                         )
                                     }
                                     composableWithBlur("effects") {
@@ -1391,7 +1360,7 @@ class MainActivity : AppCompatActivity() {
             runOnUiThread {
                 android.widget.Toast.makeText(
                     this@MainActivity,
-                    "Thank you for supporting SpatialFlow! Supporter badge unlocked.",
+                    "Thank you for supporting Our Little Nook! Supporter badge unlocked.",
                     android.widget.Toast.LENGTH_LONG
                 ).show()
             }

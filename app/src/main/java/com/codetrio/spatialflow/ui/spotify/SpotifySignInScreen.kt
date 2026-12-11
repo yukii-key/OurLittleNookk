@@ -648,7 +648,7 @@ fun SpotifySignInScreen(
                         tint = MaterialTheme.colorScheme.primary
                     )
                     Text(
-                        "Secure Direct Auth: Credentials are sent directly to Spotify. SpatialFlow never sees or stores your password.",
+                        "Secure Direct Auth: Credentials are sent directly to Spotify. Our Little Nook never sees or stores your password.",
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )

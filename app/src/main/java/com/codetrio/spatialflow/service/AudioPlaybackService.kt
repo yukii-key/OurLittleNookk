@@ -178,7 +178,7 @@ class AudioPlaybackService : MediaSessionService() {
                 val runtime = com.codetrio.spatialflow.service.dac.UsbDacManager.runtimeState.value
                 val result = runtime.bitPerfectResult
                 val dacState = com.codetrio.spatialflow.service.dac.UsbDacManager.liveDacStats.value
-                appendLine("========== SpatialFlow Bit-Perfect Diagnostics ==========")
+                appendLine("========== Our Little Nook Bit-Perfect Diagnostics ==========")
                 appendLine("Active Track: Service not active / No track playing")
                 appendLine("Source Format:")
                 appendLine("  sampleRate: ${src.sampleRateHz}")
@@ -278,7 +278,7 @@ class AudioPlaybackService : MediaSessionService() {
     private var isNextSongPreCached = false
     var currentSong: SongItem? = null
         private set
-    private var currentSongName = "SpatialFlow"
+    private var currentSongName = "Our Little Nook"
     private var currentArtist = "Unknown Artist"
     private var currentAlbumArt: Bitmap? = null
     private var notificationAlbumArt: Bitmap? = null
@@ -314,7 +314,7 @@ class AudioPlaybackService : MediaSessionService() {
         try {
             if (playbackWakeLock == null) {
                 val pm = getSystemService(POWER_SERVICE) as? PowerManager
-                playbackWakeLock = pm?.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "SpatialFlow:PlaybackWakeLock")?.apply {
+                playbackWakeLock = pm?.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "Our Little Nook:PlaybackWakeLock")?.apply {
                     setReferenceCounted(false)
                 }
             }
@@ -334,7 +334,7 @@ class AudioPlaybackService : MediaSessionService() {
                 } else {
                     WifiManager.WIFI_MODE_FULL_HIGH_PERF
                 }
-                playbackWifiLock = wm?.createWifiLock(lockType, "SpatialFlow:PlaybackWifiLock")?.apply {
+                playbackWifiLock = wm?.createWifiLock(lockType, "Our Little Nook:PlaybackWifiLock")?.apply {
                     setReferenceCounted(false)
                 }
             }
@@ -831,21 +831,79 @@ class AudioPlaybackService : MediaSessionService() {
 
     private var bufferStallWatchdogJob: Job? = null
 
+    // Per-song count of initial-buffer stalls, so a stream that never becomes ready can't be
+    // reloaded forever (this was the endless "loading -> stuck -> loading" loop).
+    private var bufferStallVideoId: String? = null
+    private var bufferStallCount = 0
+    private var lastBufferStallAt = 0L
+    private val maxBufferStallRecoveries = 2
+    private val bufferStallTimeoutMs = 10_000L
+
     private fun startBufferStallWatchdog() {
         bufferStallWatchdogJob?.cancel()
         bufferStallWatchdogJob = serviceScope.launch {
-            delay(8000L)
-            if (player.playbackState == Player.STATE_BUFFERING && player.playWhenReady) {
-                val currentMedia = originalSourceUri?.host
-                Log.w(TAG, "⚡ Initial buffer stalled for $currentMedia; invalidating cache and recovering playback")
-                if (!currentMedia.isNullOrEmpty()) {
-                    YouTubeMusic.clearVideoCache(currentMedia)
+            delay(bufferStallTimeoutMs)
+            if (!(player.playbackState == Player.STATE_BUFFERING && player.playWhenReady)) return@launch
+
+            val uri = originalSourceUri
+            val videoId = uri?.host
+            if (uri == null || uri.scheme != "innertube" || videoId.isNullOrEmpty()) {
+                // Local files / direct URLs have no alternative source: just stop the endless spinner.
+                viewModel?.postIsProcessing(false)
+                return@launch
+            }
+
+            // New song, or the last stall was long ago (e.g. a rare mid-song rebuffer): start counting afresh.
+            val now = System.currentTimeMillis()
+            if (bufferStallVideoId != videoId || now - lastBufferStallAt > 90_000L) {
+                bufferStallVideoId = videoId
+                bufferStallCount = 0
+            }
+            lastBufferStallAt = now
+            bufferStallCount++
+
+            if (bufferStallCount > maxBufferStallRecoveries) {
+                Log.e(TAG, "Buffer stalled $bufferStallCount times for $videoId. Giving up instead of looping.")
+                bufferStallCount = 0
+                bufferStallVideoId = null
+                streamRetryAttempts.remove(videoId)
+                try {
+                    player.pause()
+                    player.stop()
+                } catch (e: IllegalStateException) {
+                    Log.w(TAG, "Player stop after stall failed: ${e.message}")
                 }
                 viewModel?.postIsProcessing(false)
-                originalSourceUri?.let { uri ->
-                    loadAndPlay(uri)
-                }
+                viewModel?.setIsPlaying(false)
+                com.codetrio.spatialflow.ui.SnackbarController.showMessage("This song won't load right now. Try again later or pick another one.")
+                return@launch
             }
+
+            Log.w(TAG, "Initial buffer stalled for $videoId [recovery $bufferStallCount/$maxBufferStallRecoveries]. Switching to a different stream source.")
+
+            // 1. Blacklist the stream that stalled so the same URL is never handed back.
+            currentSourceUri?.toString()?.takeIf { it.startsWith("http") }?.let {
+                com.codetrio.spatialflow.data.sourcepool.LosslessStreamResolver.markUrlFailed(it)
+            }
+            // 2. Drop every cache that could return that stream again (including the queue pre-resolver,
+            //    which used to hand back the very same stalled URL instantly).
+            YouTubeMusic.clearVideoCache(videoId)
+            com.codetrio.spatialflow.data.sourcepool.LosslessStreamResolver.invalidate(videoId)
+            com.codetrio.spatialflow.data.innertube.NewPipeStreamExtractor.clearVideoCache(videoId)
+            val targetSong = servicePlaylist.find { it.videoId == videoId || it.id.toString() == videoId }
+                ?: viewModel?.songList?.value?.find { it.videoId == videoId || it.id.toString() == videoId }
+                ?: this@AudioPlaybackService.currentSong
+                ?: viewModel?.currentSong?.value
+            targetSong?.let { queuePreloader.invalidate(it.id) }
+            // 3. Mark this as a retry so the resolver skips lossless providers and uses plain YouTube Opus/AAC.
+            streamRetryAttempts[videoId] = maxOf(streamRetryAttempts.getOrDefault(videoId, 0), 1)
+            val fallbackProvider = "YouTube Music (NewPipe Opus/AAC)"
+            YouTubeMusic.setResolvedProvider(videoId, fallbackProvider)
+            setResolvedStreamProvider(fallbackProvider)
+
+            // Keep the listening position if playback had already started.
+            val resumeAt = player.currentPosition.takeIf { it > 3_000L } ?: -1L
+            loadAndPlay(uri, resumeAt)
         }
     }
 
@@ -1188,7 +1246,7 @@ class AudioPlaybackService : MediaSessionService() {
         val trackArtist = currentSong?.artist ?: "Unknown Artist"
 
         val diag = buildString {
-            appendLine("========== SpatialFlow Bit-Perfect Diagnostics ==========")
+            appendLine("========== Our Little Nook Bit-Perfect Diagnostics ==========")
             appendLine("Active Track: $trackTitle ($trackArtist)")
             appendLine("Source Format:")
             appendLine("  sampleRate: ${src.sampleRateHz}")
@@ -1684,7 +1742,7 @@ class AudioPlaybackService : MediaSessionService() {
                 val req = okhttp3.Request.Builder()
                     .url(urlStr)
                     .header("Range", "bytes=0-0")
-                    .header("User-Agent", "SpatialFlow/${BuildConfig.VERSION_NAME} (Android)")
+                    .header("User-Agent", "Our Little Nook/${BuildConfig.VERSION_NAME} (Android)")
                     .get()
                     .build()
 
@@ -2055,7 +2113,10 @@ class AudioPlaybackService : MediaSessionService() {
                 // The offline-file lookup hits MediaStore and stats external storage, which can
                 // block for tens of milliseconds. It used to run inline on the main thread here
                 // and was a direct cause of dropped frames on every tap, so it now runs on IO.
-                val localUri = targetSong?.let {
+                // After a failed attempt (e.g. the offline copy can't be opened) don't redirect to
+                // the same local file again, or the retry loops on it and playback never starts.
+                val alreadyFailed = streamRetryAttempts.getOrDefault(videoId, 0) > 0
+                val localUri = if (alreadyFailed) null else targetSong?.let {
                     withContext(Dispatchers.IO) { SongDownloader.getDownloadedSongUri(this@AudioPlaybackService, it) }
                 }
                 ensureActive()
@@ -2701,7 +2762,7 @@ class AudioPlaybackService : MediaSessionService() {
      */
     @JvmOverloads
     fun setSongMetadata(songName: String?, albumArt: Bitmap?, artistName: String? = null) {
-        this.currentSongName = songName ?: "SpatialFlow"
+        this.currentSongName = songName ?: "Our Little Nook"
         if (!artistName.isNullOrBlank()) {
             this.currentArtist = artistName
         }
@@ -4183,7 +4244,7 @@ class AudioPlaybackService : MediaSessionService() {
             
             notificationBuilder.setContentTitle(displayTitle)
             notificationBuilder.setContentText(displayArtist)
-            notificationBuilder.setSubText(if (is8DEnabled) "SpatialFlow • 🎧 8D Audio" else "SpatialFlow")
+            notificationBuilder.setSubText(if (is8DEnabled) "Our Little Nook • 🎧 8D Audio" else "Our Little Nook")
             notificationBuilder.setChannelId("audio_playback_channel")
             notificationBuilder.setOngoing(isPlaying)
             notificationBuilder.setPriority(androidx.core.app.NotificationCompat.PRIORITY_HIGH)

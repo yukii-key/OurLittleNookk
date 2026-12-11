@@ -68,7 +68,7 @@ fun AppIconPickerBottomSheet(
             )
             Spacer(modifier = Modifier.height(4.dp))
             Text(
-                text = "Choose your custom Spatial Flow launcher icon",
+                text = "Choose your custom Our Little Nook launcher icon",
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )

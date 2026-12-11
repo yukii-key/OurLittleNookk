@@ -474,7 +474,7 @@ fun SpatialFlowLivePrivacyRow(checked: Boolean, onToggle: (Boolean) -> Unit) {
         content = {
             Column {
                 Text(
-                    text = "SpatialFlow Live Presence",
+                    text = "Our Little Nook Live Presence",
                     style = MaterialTheme.typography.bodyLarge
                 )
                 Text(

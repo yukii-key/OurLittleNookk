@@ -22,7 +22,7 @@ class UpdateManager(private val context: Context) {
     companion object {
         private const val TAG = "UpdateManager"
         private const val GITHUB_OWNER = "MythicalSHUB"
-        private const val GITHUB_REPO = "SpatialFlow"
+        private const val GITHUB_REPO = "Our Little Nook"
     }
 
     private val client: GitHubReleaseClient = GitHubReleaseClient(GITHUB_OWNER, GITHUB_REPO)
@@ -118,7 +118,7 @@ class UpdateManager(private val context: Context) {
                 return -1L
             }
 
-            val filename = "SpatialFlow-update.apk"
+            val filename = "Our Little Nook-update.apk"
             try {
                 val dir = context.getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS)
                 if (dir != null) {
@@ -133,7 +133,7 @@ class UpdateManager(private val context: Context) {
 
             val uri = Uri.parse(apkUrl)
             val request = DownloadManager.Request(uri).apply {
-                setTitle("SpatialFlow Update")
+                setTitle("Our Little Nook Update")
                 setDescription("Downloading latest version...")
                 setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
                 setDestinationInExternalFilesDir(context, Environment.DIRECTORY_DOWNLOADS, filename)
@@ -144,7 +144,7 @@ class UpdateManager(private val context: Context) {
             val prefs = context.getSharedPreferences("update_prefs", Context.MODE_PRIVATE)
             prefs.edit()
                 .putLong("download_id", downloadId)
-                .putString("download_filename", "SpatialFlow-update.apk")
+                .putString("download_filename", "Our Little Nook-update.apk")
                 .apply()
 
             runOnUi {

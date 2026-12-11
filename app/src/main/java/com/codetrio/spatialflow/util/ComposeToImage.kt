@@ -379,7 +379,7 @@ object ComposeToImage {
             val badgeMetrics = badgeTextPaint.fontMetrics
             val badgeX = textLeft + logoSize + (cardWidth * 0.012f)
             val badgeY = metaY + (logoSize / 2f) - ((badgeMetrics.ascent + badgeMetrics.descent) / 2f)
-            canvas.drawText("SpatialFlow", badgeX, badgeY, badgeTextPaint)
+            canvas.drawText("Our Little Nook", badgeX, badgeY, badgeTextPaint)
         }
 
         bitmap
@@ -582,7 +582,7 @@ object ComposeToImage {
         val badgeMetrics = badgeTextPaint.fontMetrics
         val badgeX = cardLeft + cardPadding + badgeIconSize + 12f
         val textBaselineY = badgeY + (badgeIconSize / 2f) - ((badgeMetrics.ascent + badgeMetrics.descent) / 2f)
-        canvas.drawText("SpatialFlow", badgeX, textBaselineY, badgeTextPaint)
+        canvas.drawText("Our Little Nook", badgeX, textBaselineY, badgeTextPaint)
 
         bitmap
     }

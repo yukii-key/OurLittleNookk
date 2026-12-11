@@ -1493,11 +1493,11 @@ fun ArtistOptionsBottomSheet(
                     onClick = {
                         val shareUrl = if (!artistBrowseId.isNullOrBlank()) {
                             "https://music.youtube.com/channel/$artistBrowseId"
-                        } else "Listen to $artistName on SpatialFlow"
+                        } else "Listen to $artistName on Our Little Nook"
                         val shareIntent = Intent(Intent.ACTION_SEND).apply {
                             type = "text/plain"
                             putExtra(Intent.EXTRA_SUBJECT, artistName)
-                            putExtra(Intent.EXTRA_TEXT, "Listen to $artistName on SpatialFlow: $shareUrl")
+                            putExtra(Intent.EXTRA_TEXT, "Listen to $artistName on Our Little Nook: $shareUrl")
                         }
                         context.startActivity(Intent.createChooser(shareIntent, "Share Artist"))
                         onDismiss()
@@ -2255,7 +2255,7 @@ fun AdaptiveDetailContainer(
                                         } else {
                                             "https://music.youtube.com/playlist?list=$pid"
                                         }
-                                        val shareText = "Listen to \"$title\" on SpatialFlow:\n$shareUrl"
+                                        val shareText = "Listen to \"$title\" on Our Little Nook:\n$shareUrl"
                                         val sendIntent = Intent().apply {
                                             action = Intent.ACTION_SEND
                                             putExtra(Intent.EXTRA_TEXT, shareText)
@@ -2615,7 +2615,7 @@ fun AdaptiveDetailContainer(
                                     } else {
                                         "https://music.youtube.com/playlist?list=$pid"
                                     }
-                                    val shareText = "Listen to \"$title\" on SpatialFlow:\n$shareUrl"
+                                    val shareText = "Listen to \"$title\" on Our Little Nook:\n$shareUrl"
                                     val sendIntent = Intent().apply {
                                         action = Intent.ACTION_SEND
                                         putExtra(Intent.EXTRA_TEXT, shareText)

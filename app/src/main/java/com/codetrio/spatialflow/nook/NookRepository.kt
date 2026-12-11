@@ -135,12 +135,14 @@ object NookRepository {
         id: String,
         song: String,
         songUrl: String,
-        playing: Boolean
+        playing: Boolean,
+        positionMs: Long = 0L
     ) {
         val data = mapOf(
             "song" to song,
             "songUrl" to songUrl,
             "songPlaying" to playing,
+            "songPos" to positionMs,
             "songTs" to System.currentTimeMillis()
         )
         room(code).collection("people").document(id).set(data, SetOptions.merge()).awaitResult()

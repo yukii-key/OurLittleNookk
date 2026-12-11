@@ -1891,6 +1891,24 @@ class PlayerSharedViewModel @Inject constructor(
         PlayerHapticManager.triggerInteractionHaptic(appContext, "haptic_play_pause")
     }
     fun seekTo(position: Int) = audioService?.seekTo(position)
+
+    /**
+     * Waits until [videoId] is the current song and really playing, then jumps to [target]().
+     * [target] is evaluated at that moment, so time spent loading the stream is not lost.
+     * Used by the Nook's "join" so both of you hear the same part of the song.
+     */
+    suspend fun seekWhenReady(videoId: String, target: () -> Long, timeoutMs: Long = 25_000L) {
+        val ready = kotlinx.coroutines.withTimeoutOrNull(timeoutMs) {
+            combine(_currentSong, _isPlaying, _duration) { s, playing, d ->
+                s?.videoId == videoId && playing && d > 0
+            }.first { it }
+        } ?: return
+        if (!ready) return
+        val t = target().coerceAtLeast(0L)
+        val dur = _duration.value.toLong()
+        if (dur > 0 && t >= dur - 2000L) return // her song is already over
+        if (t > 1500L) seekTo(t.toInt())
+    }
     fun toggleFavorite(songId: Long) = toggleFavorite()
 
     fun toggleFavorite() {
@@ -2778,9 +2796,29 @@ class PlayerSharedViewModel @Inject constructor(
         
         viewModelScope.launch(Dispatchers.IO) {
             try {
-                val status = queue.getInitialStatus()
+                val rawStatus = queue.getInitialStatus()
                 withContext(Dispatchers.Main) {
                     val prevPlayingId = _currentSong.value?.id
+
+                    // The song the person tapped is already loading as a one-item list. Some songs
+                    // (e.g. one shared in the Nook) come back from the radio endpoint empty, or with a
+                    // different first track. Replacing the list with that result wiped the queue
+                    // from under the playing song, or restarted a different track mid-load, which
+                    // left the player stuck. Keep the tapped song first and put the radio after it.
+                    val preloadMissing = preload != null &&
+                        queue is com.codetrio.spatialflow.player.queue.YouTubeQueue &&
+                        rawStatus.items.none { it.videoId == preload.videoId }
+                    val status = if (preloadMissing && preload != null) {
+                        Log.w(TAG, "Radio for ${preload.videoId} did not contain the tapped song (${rawStatus.items.size} items); keeping it first")
+                        com.codetrio.spatialflow.player.queue.Queue.Status(
+                            title = rawStatus.title,
+                            items = listOf(preload) + rawStatus.items,
+                            mediaItemIndex = 0,
+                            position = 0L
+                        )
+                    } else {
+                        rawStatus
+                    }
                     if (!_isAutoplayEnabled.value && queue is com.codetrio.spatialflow.player.queue.YouTubeQueue) {
                         val singleSong = preload ?: status.items.getOrNull(status.mediaItemIndex)
                         if (singleSong != null) {

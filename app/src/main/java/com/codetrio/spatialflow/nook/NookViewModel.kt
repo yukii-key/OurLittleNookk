@@ -93,7 +93,14 @@ class NookViewModel(app: Application) : AndroidViewModel(app) {
     private var lastPublished: Triple<String, String, Boolean>? = null
     private var latestNowPlaying: NowPlayingArgs? = null
 
-    private data class NowPlayingArgs(val title: String?, val artist: String?, val videoId: String?, val playing: Boolean)
+    private data class NowPlayingArgs(
+        val title: String?, val artist: String?, val videoId: String?, val playing: Boolean,
+        val positionMs: Long = 0L, val capturedAt: Long = System.currentTimeMillis()
+    ) {
+        /** Where the song should be now, if it kept playing since we last looked. */
+        fun positionNow(): Long =
+            if (playing) positionMs + (System.currentTimeMillis() - capturedAt).coerceAtLeast(0L) else positionMs
+    }
 
     val hasProfile: Boolean
         get() = _myId.value.isNotBlank() && _people.value.containsKey(_myId.value)
@@ -159,7 +166,7 @@ class NookViewModel(app: Application) : AndroidViewModel(app) {
                         _peopleLoaded.value = true
                         // The player may have started before our profile existed: send it now.
                         if (lastPublished == null) {
-                            latestNowPlaying?.let { publishNowPlaying(it.title, it.artist, it.videoId, it.playing) }
+                            latestNowPlaying?.let { publishNowPlaying(it.title, it.artist, it.videoId, it.playing, it.positionNow()) }
                         }
                     }
             }
@@ -417,8 +424,13 @@ class NookViewModel(app: Application) : AndroidViewModel(app) {
      * Called by [NowPlayingSync] whenever the player's song or play/pause state changes.
      * Passing a null title clears the shared song.
      */
-    fun publishNowPlaying(title: String?, artist: String?, videoId: String?, playing: Boolean) {
-        latestNowPlaying = NowPlayingArgs(title, artist, videoId, playing)
+    fun publishNowPlaying(
+        title: String?, artist: String?, videoId: String?, playing: Boolean,
+        positionMs: Long = 0L,
+        /** Publish even if the song and play state are unchanged (used after a seek). */
+        force: Boolean = false
+    ) {
+        latestNowPlaying = NowPlayingArgs(title, artist, videoId, playing, positionMs)
         val code = _roomCode.value
         val id = _myId.value
         if (code.isBlank() || id.isBlank() || !_people.value.containsKey(id)) return
@@ -428,12 +440,12 @@ class NookViewModel(app: Application) : AndroidViewModel(app) {
         val url = songLink(videoId, song)
 
         val state = Triple(song, url, playing)
-        if (state == lastPublished) return
+        if (!force && state == lastPublished) return
         lastPublished = state
 
         viewModelScope.launch {
             try {
-                NookRepository.saveNowPlaying(code, id, song, url, playing)
+                NookRepository.saveNowPlaying(code, id, song, url, playing, positionMs)
             } catch (_: Exception) {
                 lastPublished = null // try again on the next change
             }

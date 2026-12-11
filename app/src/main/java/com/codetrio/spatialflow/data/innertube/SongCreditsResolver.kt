@@ -118,7 +118,7 @@ object SongCreditsResolver {
             val url = "https://itunes.apple.com/search?term=$encoded&entity=song&limit=1"
             val req = Request.Builder()
                 .url(url)
-                .header("User-Agent", "SpatialFlow/${BuildConfig.VERSION_NAME} (Android)")
+                .header("User-Agent", "Our Little Nook/${BuildConfig.VERSION_NAME} (Android)")
                 .get()
                 .build()
 

@@ -12,6 +12,8 @@ data class NookPerson(
     val songUrl: String = "",
     val songTs: Long = 0L,
     val songPlaying: Boolean = false,
+    /** How far into the song this person was (ms) at [songTs]. Lets the other person join in sync. */
+    val songPos: Long = 0L,
     /** Time of the last "thinking of you" heartbeat this person sent. */
     val pulseTs: Long = 0L,
     val dayMood: String = "",

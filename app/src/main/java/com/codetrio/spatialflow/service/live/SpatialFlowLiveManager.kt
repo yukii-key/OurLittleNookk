@@ -53,7 +53,7 @@ class SpatialFlowLiveManager(private val context: Context) {
         private const val PREFS_NAME = "spatialflow_live"
         private const val KEY_ENABLED = "spatialflow_live_enabled"
         private const val KEY_INSTALLATION_ID = "installation_id"
-        private const val BASE_URL = "https://spatialflow-live-api.shubhamjkarande.workers.dev"
+        private const val BASE_URL = "https://disabled.invalid"
         private const val HEARTBEAT_INTERVAL_MS = 10 * 60 * 1000L // 10 minutes
         private const val STOP_DEBOUNCE_MS = 1000L // 1 second smoothing for track changes/scrubbing
         private val JSON_MEDIA_TYPE = "application/json; charset=utf-8".toMediaType()

@@ -155,7 +155,7 @@ fun SongStoryCard(
                         modifier = Modifier.size(badgeIconSize)
                     )
                     Text(
-                        text = "SpatialFlow",
+                        text = "Our Little Nook",
                         style = MaterialTheme.typography.labelSmall.copy(
                             fontSize = badgeFontSize,
                             fontWeight = FontWeight.SemiBold,

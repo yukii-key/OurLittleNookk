@@ -52,7 +52,7 @@ class KouzuLyricsProvider : LyricsProvider {
             val req = Request.Builder()
                 .url("$BASE_URL/search?q=$query&limit=3")
                 .header("Accept", "application/json")
-                .header("User-Agent", "SpatialFlow/1.0.0")
+                .header("User-Agent", "Our Little Nook/1.0.0")
                 .build()
 
             client.newCall(req).execute().use { resp ->
@@ -83,7 +83,7 @@ class KouzuLyricsProvider : LyricsProvider {
             val req = Request.Builder()
                 .url("$BASE_URL/lyrics/$videoId")
                 .header("Accept", "application/json")
-                .header("User-Agent", "SpatialFlow/1.0.0")
+                .header("User-Agent", "Our Little Nook/1.0.0")
                 .build()
 
             client.newCall(req).execute().use { resp ->

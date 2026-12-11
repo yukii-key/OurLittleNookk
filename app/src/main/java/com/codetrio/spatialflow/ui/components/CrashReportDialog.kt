@@ -157,7 +157,7 @@ fun CrashReportBottomSheet(
     val copyCrashLog: () -> Unit = {
         haptic.performHapticFeedback(HapticFeedbackType.LongPress)
         val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-        val clip = ClipData.newPlainText("SpatialFlow Crash Log", crashLog)
+        val clip = ClipData.newPlainText("Our Little Nook Crash Log", crashLog)
         clipboard.setPrimaryClip(clip)
         Toast.makeText(context, "Crash log copied to clipboard", Toast.LENGTH_SHORT).show()
     }
@@ -208,7 +208,7 @@ fun CrashReportBottomSheet(
                         overflow = TextOverflow.Ellipsis
                     )
                     Text(
-                        text = "SpatialFlow closed unexpectedly",
+                        text = "Our Little Nook closed unexpectedly",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 1,
@@ -558,13 +558,11 @@ fun CrashReportBottomSheet(
                                     } else {
                                         crashLog.trim()
                                     }
-                                    val telegramMsg = "⚠️ **SPATIALFLOW CRASH REPORT**\n\n```\n$formattedLog\n```"
-                                    try {
-                                        TelegramHelper.openTelegram(context = context, message = telegramMsg)
-                                    } catch (e: Exception) {
-                                        copyCrashLog()
-                                        TelegramHelper.openTelegram(context = context, domain = "SpatialFlow")
-                                    }
+                                    val telegramMsg = "⚠️ **CRASH REPORT**\n\n```\n$formattedLog\n```"
+                                    context.startActivity(android.content.Intent.createChooser(
+                                        android.content.Intent(android.content.Intent.ACTION_SEND)
+                                            .setType("text/plain")
+                                            .putExtra(android.content.Intent.EXTRA_TEXT, telegramMsg), "Share crash log"))
                                     onReport()
                                 },
                                 modifier = with(scope) {
@@ -584,7 +582,7 @@ fun CrashReportBottomSheet(
                                 )
                                 Spacer(modifier = Modifier.width(6.dp))
                                 Text(
-                                    text = "Telegram",
+                                    text = "Share",
                                     style = MaterialTheme.typography.labelLarge,
                                     fontWeight = FontWeight.SemiBold,
                                     maxLines = 1,

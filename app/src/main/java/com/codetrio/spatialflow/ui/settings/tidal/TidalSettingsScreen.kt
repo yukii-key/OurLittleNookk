@@ -243,7 +243,7 @@ fun TidalSettingsScreen(
                     }
                     Spacer(modifier = Modifier.height(6.dp))
                     Text(
-                        "Tidal streams are acquired in pure FLAC or progressive DASH audio representations. SpatialFlow plays these streams with zero quality loss directly through ExoPlayer.",
+                        "Tidal streams are acquired in pure FLAC or progressive DASH audio representations. Our Little Nook plays these streams with zero quality loss directly through ExoPlayer.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )

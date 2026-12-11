@@ -58,7 +58,7 @@ object AudioFileManager {
 
     @JvmStatic
     @JvmOverloads
-    fun createOutputFile(context: Context, fileName: String, subFolder: String = "SpatialFlow/Songs"): File {
+    fun createOutputFile(context: Context, fileName: String, subFolder: String = "Our Little Nook/Songs"): File {
         var finalFileName = fileName
         if (!finalFileName.endsWith(".m4a", ignoreCase = true) &&
             !finalFileName.endsWith(".mp3", ignoreCase = true) &&
@@ -94,7 +94,7 @@ object AudioFileManager {
 
     @JvmStatic
     @JvmOverloads
-    fun scanFile(context: Context, file: File, subFolder: String = "SpatialFlow/Songs") {
+    fun scanFile(context: Context, file: File, subFolder: String = "Our Little Nook/Songs") {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             // Copy to MediaStore Audio for Android 10+
             copyToMediaStore(context, file, subFolder)
@@ -128,7 +128,7 @@ object AudioFileManager {
         }
     }
 
-    private fun copyToMediaStore(context: Context, sourceFile: File, subFolder: String = "SpatialFlow/Songs") {
+    private fun copyToMediaStore(context: Context, sourceFile: File, subFolder: String = "Our Little Nook/Songs") {
         if (!sourceFile.exists()) {
             Log.e(TAG, "Source file doesn't exist: ${sourceFile.absolutePath}")
             return

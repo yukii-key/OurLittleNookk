@@ -1280,7 +1280,7 @@ class SettingsViewModel(application: Application) : AndroidViewModel(application
                 scanLocalBackups(context)
 
                 withContext(Dispatchers.Main) {
-                    onResult(true, "Saved to SpatialFlow/Backups/${destFile.name}", Uri.fromFile(destFile))
+                    onResult(true, "Saved to Our Little Nook/Backups/${destFile.name}", Uri.fromFile(destFile))
                 }
             } catch (e: Exception) {
                 android.util.Log.e("SettingsViewModel", "Failed to export backup to default folder", e)
@@ -2563,16 +2563,6 @@ private fun SettingsMainScreen(navController: androidx.navigation.NavController)
                         onClick = { navController.navigate(SettingsRoute.BackupRestore.route) }
                     )
                 },
-                {
-                    SettingsCategoryItem(
-                        title = "About",
-                        subtitle = "App version, credits, updates",
-                        icon = Icons.Rounded.Info,
-                        iconContainerColor = tertiaryContainer,
-                        iconContentColor = onTertiaryContainer,
-                        onClick = { navController.navigate(SettingsRoute.About.route) }
-                    )
-                }
             )
         )
         
@@ -2670,7 +2660,7 @@ private fun SupporterBannerCard(
                             horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
                             Text(
-                                text = "SpatialFlow Supporter",
+                                text = "Our Little Nook Supporter",
                                 style = MaterialTheme.typography.titleMedium,
                                 fontWeight = FontWeight.Bold,
                                 color = MaterialTheme.colorScheme.onSurface,
@@ -2705,7 +2695,7 @@ private fun SupporterBannerCard(
                         }
                         Spacer(modifier = Modifier.height(4.dp))
                         Text(
-                            text = "Thank you for supporting SpatialFlow! Your supporter badge is active.",
+                            text = "Thank you for supporting Our Little Nook! Your supporter badge is active.",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -2781,7 +2771,7 @@ private fun SupporterBannerCard(
 
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = "Support SpatialFlow",
+                            text = "Support Our Little Nook",
                             style = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.Bold,
                             color = MaterialTheme.colorScheme.onSurface
@@ -2817,7 +2807,7 @@ private fun SupporterBannerCard(
                     )
                     Spacer(modifier = Modifier.width(8.dp))
                     Text(
-                        text = "Support SpatialFlow",
+                        text = "Support Our Little Nook",
                         style = MaterialTheme.typography.labelLarge,
                         fontWeight = FontWeight.Bold
                     )
@@ -3047,11 +3037,13 @@ private fun AppLogoSection(isLandscape: Boolean) {
             .padding(top = if (isLandscape) 8.dp else 16.dp, bottom = 32.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
-        Icon(
-            painter = painterResource(R.drawable.ic_applogo),
-            contentDescription = null,
-            tint = MaterialTheme.colorScheme.primary,
-            modifier = Modifier.size(iconSize)
+        // Full-color Nook logo (not tinted); a little smaller than the old outline icon since it's a filled tile.
+        androidx.compose.foundation.Image(
+            painter = painterResource(R.drawable.nook_logo),
+            contentDescription = stringResource(R.string.app_name),
+            modifier = Modifier
+                .size(iconSize * 0.7f)
+                .padding(bottom = 12.dp)
         )
         Text(
             text = stringResource(R.string.app_name),
@@ -3195,7 +3187,7 @@ private fun FeedbackScreen(navController: androidx.navigation.NavController) {
                             },
                             supportingContent = {
                                 Text(
-                                    "Suggest a new feature for SpatialFlow",
+                                    "Suggest a new feature for Our Little Nook",
                                     style = MaterialTheme.typography.bodyMedium
                                 )
                             },
@@ -3594,7 +3586,7 @@ private fun DownloadsScreen(
                                         fontWeight = FontWeight.Bold
                                     )
                                     Text(
-                                        text = "${formatStorage(storageBytes)} used by SpatialFlow downloads",
+                                        text = "${formatStorage(storageBytes)} used by Our Little Nook downloads",
                                         style = MaterialTheme.typography.bodySmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )

@@ -1918,7 +1918,7 @@ private fun LocalPlaylistDetailsBottomSheet(
                                     }
                                 }
                                 appendLine()
-                                appendLine("Shared from SpatialFlow")
+                                appendLine("Shared from Our Little Nook")
                             }
                             val sendIntent = Intent().apply {
                                 action = Intent.ACTION_SEND
@@ -2788,7 +2788,7 @@ private fun RecapTabContent(
                                     modifier = Modifier.size(18.dp)
                                 )
                                 Text(
-                                    text = "SpatialFlow",
+                                    text = "Our Little Nook",
                                     style = MaterialTheme.typography.labelMedium,
                                     fontWeight = FontWeight.SemiBold,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant

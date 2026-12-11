@@ -18,8 +18,16 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.Crossfade
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.coerceIn
 import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
@@ -73,7 +81,9 @@ fun NookScreen(
     viewModel: NookViewModel,
     /** Real height of everything drawn over the bottom of this screen (nav bar + mini player). */
     bottomOverlay: Dp,
-    onPlaySong: (SongItem) -> Unit = {}
+    onPlaySong: (SongItem) -> Unit = {},
+    /** Plays [SongItem] and then jumps to the position given by the lambda (evaluated once it plays). */
+    onJoinSong: (SongItem, () -> Long) -> Unit = { song, _ -> onPlaySong(song) }
 ) {
     val themeId by viewModel.themeId.collectAsStateWithLifecycle()
     val darkMode by viewModel.darkMode.collectAsStateWithLifecycle()
@@ -83,6 +93,21 @@ fun NookScreen(
         value = bgPath?.let { path ->
             withContext(Dispatchers.IO) { android.graphics.BitmapFactory.decodeFile(path)?.asImageBitmap() }
         }
+    }
+
+    // The Nook lifts its own composer above the keyboard. If the window is also allowed to "pan"
+    // (Android's default when nothing scrolls), the whole screen jumps up on the first tap and the
+    // composer ends up floating high until the first keystroke makes the system re-adjust. Use
+    // resize mode while the Nook is on screen, and put the previous mode back when leaving.
+    val hostView = androidx.compose.ui.platform.LocalView.current
+    DisposableEffect(hostView) {
+        var ctx = hostView.context
+        while (ctx is android.content.ContextWrapper && ctx !is android.app.Activity) ctx = ctx.baseContext
+        val window = (ctx as? android.app.Activity)?.window
+        val previous = window?.attributes?.softInputMode
+        @Suppress("DEPRECATION")
+        window?.setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
+        onDispose { if (window != null && previous != null) window.setSoftInputMode(previous) }
     }
 
     NookTheme(themeId, darkMode) {
@@ -124,7 +149,7 @@ fun NookScreen(
             if (room.isBlank()) {
                 PairingScreen(onJoin = { viewModel.joinRoom(it) })
             } else {
-                NookMain(viewModel, bottomPad, onPlaySong)
+                NookMain(viewModel, bottomPad, onPlaySong, onJoinSong)
             }
             BurstLayer(viewModel.bursts)
             ToastHost(viewModel.toasts, bottomPad)
@@ -204,7 +229,7 @@ private fun PairingScreen(onJoin: (String) -> String?) {
 // ---------------------------------------------------------------------------
 
 @Composable
-private fun NookMain(vm: NookViewModel, bottomPad: Dp, onPlaySong: (SongItem) -> Unit) {
+private fun NookMain(vm: NookViewModel, bottomPad: Dp, onPlaySong: (SongItem) -> Unit, onJoinSong: (SongItem, () -> Long) -> Unit) {
     val people by vm.people.collectAsStateWithLifecycle()
     val myId by vm.myId.collectAsStateWithLifecycle()
     val loaded by vm.peopleLoaded.collectAsStateWithLifecycle()
@@ -217,6 +242,7 @@ private fun NookMain(vm: NookViewModel, bottomPad: Dp, onPlaySong: (SongItem) ->
     val jar by vm.jar.collectAsStateWithLifecycle()
     val roomInfo by vm.roomInfo.collectAsStateWithLifecycle()
     val playSong = rememberSongPlayer(vm, onPlaySong)
+    val joinSong = rememberSongJoiner(vm, onJoinSong)
 
     val me = people[myId]
     val other = people.values.firstOrNull { it.id != myId }
@@ -252,18 +278,46 @@ private fun NookMain(vm: NookViewModel, bottomPad: Dp, onPlaySong: (SongItem) ->
             }
     }
 
+    // Chat needs as much room as possible, so the profile/extras area is folded away by default
+    // and everything above the messages disappears completely while the keyboard is open.
+    var extrasOpen by rememberSaveable { mutableStateOf(false) }
+    val imeUp = WindowInsets.ime.getBottom(androidx.compose.ui.platform.LocalDensity.current) > 0
+    val focusChat = tab == 0 && imeUp
+    val otherListening = other != null && other.song.isNotBlank() &&
+        System.currentTimeMillis() - other.songTs < 6 * 3600_000L
+
     Column(
         Modifier
             .fillMaxSize()
             .statusBarsPadding()
     ) {
-        Header(me, other) { showSetup = true }
-        NowPlayingRow(people.values.toList(), myId, share, onPlay = playSong, onCustomize = { showCustomize = true }) { vm.setShareListening(it) }
-        TogetherRow(roomInfo) { field, date -> vm.saveRoomDate(field, date) }
-        if (roomInfo.ourSong.isNotBlank()) {
-            Box(Modifier.padding(horizontal = 14.dp)) {
-                Pill(onClick = { playSong(roomInfo.ourSong, roomInfo.ourSongUrl) }) {
-                    Text("📌 Our song: ${roomInfo.ourSong}  ▶", color = LocalNook.current.ink, fontSize = 12.sp)
+        AnimatedVisibility(
+            visible = !focusChat,
+            enter = expandVertically() + fadeIn(),
+            exit = shrinkVertically() + fadeOut()
+        ) {
+            CompactHeader(
+                me = me, other = other, otherListening = otherListening,
+                expanded = extrasOpen,
+                onToggle = { extrasOpen = !extrasOpen },
+                onEditProfile = { showSetup = true }
+            )
+        }
+        AnimatedVisibility(
+            visible = extrasOpen && !focusChat,
+            enter = expandVertically() + fadeIn(),
+            exit = shrinkVertically() + fadeOut()
+        ) {
+            Column(Modifier.heightIn(max = 220.dp).verticalScroll(rememberScrollState())) {
+                SayingPill()
+                NowPlayingRow(people.values.toList(), myId, share, onPlay = playSong, onJoin = joinSong, onCustomize = { showCustomize = true }) { vm.setShareListening(it) }
+                TogetherRow(roomInfo) { field, date -> vm.saveRoomDate(field, date) }
+                if (roomInfo.ourSong.isNotBlank()) {
+                    Box(Modifier.padding(horizontal = 14.dp, vertical = 2.dp)) {
+                        Pill(onClick = { playSong(roomInfo.ourSong, roomInfo.ourSongUrl) }) {
+                            Text("📌 Our song: ${roomInfo.ourSong}  ▶", color = LocalNook.current.ink, fontSize = 12.sp)
+                        }
+                    }
                 }
             }
         }
@@ -280,19 +334,25 @@ private fun NookMain(vm: NookViewModel, bottomPad: Dp, onPlaySong: (SongItem) ->
             }
         }
 
-        Row(
-            Modifier
-                .fillMaxWidth()
-                .horizontalScroll(rememberScrollState())
-                .padding(horizontal = 14.dp, vertical = 8.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        AnimatedVisibility(
+            visible = !focusChat,
+            enter = expandVertically() + fadeIn(),
+            exit = shrinkVertically() + fadeOut()
         ) {
-            TabButton("💌 Chat", tab == 0, Modifier) { tab = 0 }
-            TabButton("📸 Memories", tab == 1, Modifier) { tab = 1 }
-            TabButton("🎵 Playlist", tab == 2, Modifier) { tab = 2 }
-            TabButton("✨ Fun", tab == 3, Modifier) { tab = 3 }
-            TabButton("🌼 Today", tab == 4, Modifier) { tab = 4 }
-            TabButton("💫 More", tab == 5, Modifier) { tab = 5 }
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState())
+                    .padding(horizontal = 14.dp, vertical = 4.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                TabButton("💌 Chat", tab == 0, Modifier) { tab = 0 }
+                TabButton("📸 Memories", tab == 1, Modifier) { tab = 1 }
+                TabButton("🎵 Playlist", tab == 2, Modifier) { tab = 2 }
+                TabButton("✨ Fun", tab == 3, Modifier) { tab = 3 }
+                TabButton("🌼 Today", tab == 4, Modifier) { tab = 4 }
+                TabButton("💫 More", tab == 5, Modifier) { tab = 5 }
+            }
         }
 
         Box(Modifier.weight(1f)) {
@@ -331,7 +391,76 @@ private fun NookMain(vm: NookViewModel, bottomPad: Dp, onPlaySong: (SongItem) ->
 }
 
 @Composable
-private fun Header(me: NookPerson?, other: NookPerson?, onEditProfile: () -> Unit) {
+private fun CompactHeader(
+    me: NookPerson?,
+    other: NookPerson?,
+    otherListening: Boolean,
+    expanded: Boolean,
+    onToggle: () -> Unit,
+    onEditProfile: () -> Unit
+) {
+    val p = LocalNook.current
+    val beat by rememberInfiniteTransition(label = "beat").animateFloat(
+        initialValue = 1f, targetValue = 1.25f,
+        animationSpec = infiniteRepeatable(tween(550), RepeatMode.Reverse),
+        label = "beatScale"
+    )
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 14.dp, vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Row(
+            Modifier.clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null,
+                onClick = onEditProfile
+            ),
+            verticalAlignment = Alignment.Bottom,
+            horizontalArrangement = Arrangement.spacedBy(2.dp)
+        ) {
+            CharacterAvatar(me?.character ?: "bunny", Modifier.size(40.dp))
+            Text(
+                "💗", fontSize = 16.sp,
+                modifier = Modifier
+                    .padding(bottom = 8.dp)
+                    .graphicsLayer { scaleX = beat; scaleY = beat }
+            )
+            CharacterAvatar(other?.character ?: "bear", Modifier.size(40.dp), phase = true)
+        }
+        Spacer(Modifier.width(10.dp))
+        Column(Modifier.weight(1f)) {
+            Text(
+                "Our Little Nook", color = p.ink, fontSize = 17.sp,
+                fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis
+            )
+            Text(
+                when {
+                    other == null -> "Waiting for your person to join 🌷"
+                    otherListening -> "${other.name} is listening 🎧"
+                    else -> "You and ${other.name}, together 💕"
+                },
+                color = p.soft, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis
+            )
+        }
+        val chip = RoundedCornerShape(16.dp)
+        Text(
+            if (expanded) "✨ Less ▴" else "✨ More ▾",
+            color = p.ink, fontSize = 12.sp, fontWeight = FontWeight.Bold,
+            modifier = Modifier
+                .clip(chip)
+                .background(p.card)
+                .border(2.dp, p.line, chip)
+                .clickable(onClick = onToggle)
+                .padding(horizontal = 12.dp, vertical = 6.dp)
+        )
+    }
+}
+
+/** The little rotating love note, shown inside the folded-away extras. */
+@Composable
+private fun SayingPill() {
     val p = LocalNook.current
     val lines = remember {
         listOf(
@@ -346,42 +475,7 @@ private fun Header(me: NookPerson?, other: NookPerson?, onEditProfile: () -> Uni
             lineIndex = (lineIndex + 1) % lines.size
         }
     }
-    val beat by rememberInfiniteTransition(label = "beat").animateFloat(
-        initialValue = 1f, targetValue = 1.3f,
-        animationSpec = infiniteRepeatable(tween(550), RepeatMode.Reverse),
-        label = "beatScale"
-    )
-
-    Column(
-        Modifier
-            .fillMaxWidth()
-            .padding(top = 10.dp, bottom = 4.dp),
-        horizontalAlignment = Alignment.CenterHorizontally
-    ) {
-        Row(
-            Modifier.clickable(
-                interactionSource = remember { MutableInteractionSource() },
-                indication = null,
-                onClick = onEditProfile
-            ),
-            verticalAlignment = Alignment.Bottom,
-            horizontalArrangement = Arrangement.spacedBy(6.dp)
-        ) {
-            CharacterAvatar(me?.character ?: "bunny", Modifier.size(64.dp))
-            Text(
-                "💗", fontSize = 26.sp,
-                modifier = Modifier
-                    .padding(bottom = 12.dp)
-                    .graphicsLayer { scaleX = beat; scaleY = beat }
-            )
-            CharacterAvatar(other?.character ?: "bear", Modifier.size(64.dp), phase = true)
-        }
-        Text("Our Little Nook", color = p.ink, fontSize = 24.sp, fontWeight = FontWeight.Bold)
-        Text(
-            if (other != null) "You and ${other.name}, together 💕" else "Waiting for your person to join 🌷",
-            color = p.soft, fontSize = 13.sp
-        )
-        Spacer(Modifier.height(6.dp))
+    Box(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 2.dp)) {
         Box(
             Modifier
                 .clip(RoundedCornerShape(16.dp))
@@ -402,6 +496,7 @@ private fun NowPlayingRow(
     myId: String,
     share: Boolean,
     onPlay: (String, String) -> Unit,
+    onJoin: (NookPerson) -> Unit,
     onCustomize: () -> Unit,
     onToggleShare: (Boolean) -> Unit
 ) {
@@ -430,7 +525,9 @@ private fun NowPlayingRow(
                 Text(
                     if (person.id == myId) "  🎧 play" else "  🎧 join",
                     color = p.pink2, fontSize = 12.sp, fontWeight = FontWeight.Bold,
-                    modifier = Modifier.clickable { onPlay(person.song, person.songUrl) }
+                    modifier = Modifier.clickable {
+                        if (person.id == myId) onPlay(person.song, person.songUrl) else onJoin(person)
+                    }
                 )
                 if (person.songUrl.startsWith("https://")) {
                     Text(
@@ -457,6 +554,9 @@ private fun NowPlayingRow(
 // ---------------------------------------------------------------------------
 // Messages
 // ---------------------------------------------------------------------------
+
+/** Widest a chat bubble may be; adapts to the real screen width (720p up to 1440p and tablets). */
+private val LocalBubbleMax = compositionLocalOf { 280.dp }
 
 private val MoodOptions = listOf("🥰", "😊", "🥺", "😢", "😤", "😴")
 private val dateTimeFormat = SimpleDateFormat("d MMM, HH:mm", Locale.getDefault())
@@ -485,8 +585,23 @@ private fun MessagesTab(
         }
     }
 
+    var showTools by rememberSaveable { mutableStateOf(false) }
+
+    // Keyboard handling: when it opens, fold the tools panel away (it costs ~100dp the chat needs)
+    // and keep the newest message in view just above the composer.
+    val imeUp = WindowInsets.ime.getBottom(androidx.compose.ui.platform.LocalDensity.current) > 0
+    LaunchedEffect(imeUp) {
+        if (imeUp) {
+            showTools = false
+            listState.scrollToItem(0)
+        }
+    }
+    val liftedPad by animateDpAsState(if (imeUp) bottomPad else 0.dp, label = "composerLift")
+    val sideInset by animateDpAsState(if (imeUp) 8.dp else 0.dp, label = "composerInset")
+
     Column(Modifier.fillMaxSize()) {
-        Box(Modifier.weight(1f)) {
+        BoxWithConstraints(Modifier.weight(1f)) {
+            val bubbleMax = (maxWidth - 28.dp - 44.dp).coerceIn(220.dp, 460.dp)
             if (messages.isEmpty()) {
                 Column(
                     Modifier.fillMaxSize(),
@@ -497,83 +612,120 @@ private fun MessagesTab(
                     Text("No messages yet… say hi! 💕", color = p.soft, fontSize = 14.sp)
                 }
             }
-            LazyColumn(
-                state = listState,
-                reverseLayout = true,
-                modifier = Modifier.fillMaxSize(),
-                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                items(newestFirst, key = { it.id }) { m ->
-                    MessageItem(m, mine = m.by == myId, person = people[m.by], playSong = playSong, vm = vm)
+            CompositionLocalProvider(LocalBubbleMax provides bubbleMax) {
+                LazyColumn(
+                    state = listState,
+                    reverseLayout = true,
+                    modifier = Modifier.fillMaxSize(),
+                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    items(newestFirst, key = { it.id }) { m ->
+                        MessageItem(m, mine = m.by == myId, person = people[m.by], playSong = playSong, vm = vm)
+                    }
                 }
             }
         }
 
-        // composer
-        val shape = RoundedCornerShape(topStart = 22.dp, topEnd = 22.dp)
+        // composer: one slim row (tools toggle + field + send); mood, voice, doodle,
+        // dedicate and stickers live in a panel that opens only when asked for.
+        // Keyboard closed: the card runs to the bottom edge, behind the floating nav bar and mini
+        // player (its own bottom spacer keeps the field clear of them).
+        // Keyboard open: the card floats just above the keyboard as a rounded pill. The lift is
+        // margin OUTSIDE the card; as padding inside it, the card background filled the whole gap
+        // down to the keyboard and left a big empty block under the text field.
+        val shape = if (imeUp) RoundedCornerShape(22.dp) else RoundedCornerShape(topStart = 22.dp, topEnd = 22.dp)
         Column(
             Modifier
                 .fillMaxWidth()
+                .padding(start = sideInset, end = sideInset, bottom = liftedPad)
                 .clip(shape)
                 .background(p.card)
                 .border(2.dp, p.line, shape)
-                .padding(start = 14.dp, end = 14.dp, top = 8.dp, bottom = 10.dp)
+                .padding(start = 12.dp, end = 12.dp, top = 8.dp, bottom = 8.dp)
         ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Row(
-                    Modifier
-                        .weight(1f)
-                        .horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    MoodOptions.forEach { m ->
-                        EmojiChip(m, selected = mood == m) { mood = if (mood == m) "" else m }
+            AnimatedVisibility(
+                visible = showTools,
+                enter = expandVertically() + fadeIn(),
+                exit = shrinkVertically() + fadeOut()
+            ) {
+                Column(Modifier.padding(bottom = 6.dp)) {
+                    Row(
+                        Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        MoodOptions.forEach { m ->
+                            EmojiChip(m, selected = mood == m) { mood = if (mood == m) "" else m }
+                        }
+                    }
+                    Row(
+                        Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        VoiceButton(vm)
+                        DoodleButton(vm)
+                        Text(
+                            "🎵 dedicate", color = p.pink2, fontSize = 13.sp, fontWeight = FontWeight.Bold,
+                            modifier = Modifier.clickable { if (vm.dedicate(text)) text = "" }.padding(6.dp)
+                        )
+                        NookStickers.all.forEach { sticker ->
+                            Text(
+                                sticker.chip, color = p.pink2, fontSize = 13.sp, fontWeight = FontWeight.Bold,
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(14.dp))
+                                    .clickable { vm.sendSticker(sticker.type) }
+                                    .padding(6.dp)
+                            )
+                        }
                     }
                 }
             }
-            Row(
-                Modifier
-                    .fillMaxWidth()
-                    .horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(4.dp)
-            ) {
-                VoiceButton(vm)
-                DoodleButton(vm)
-                Text(
-                    "🎵 dedicate", color = p.pink2, fontSize = 13.sp, fontWeight = FontWeight.Bold,
-                    modifier = Modifier.clickable { if (vm.dedicate(text)) text = "" }.padding(6.dp)
-                )
-                NookStickers.all.forEach { sticker ->
+            Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                val toolShape = CircleShape
+                Box(
+                    Modifier
+                        .size(44.dp)
+                        .clip(toolShape)
+                        .background(if (showTools) p.mine else p.bg)
+                        .border(2.dp, if (showTools) p.pink2 else p.line, toolShape)
+                        .clickable { showTools = !showTools },
+                    contentAlignment = Alignment.Center
+                ) {
                     Text(
-                        sticker.chip, color = p.pink2, fontSize = 13.sp, fontWeight = FontWeight.Bold,
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(14.dp))
-                            .clickable { vm.sendSticker(sticker.type) }
-                            .padding(6.dp)
+                        if (showTools) "✕" else mood.ifEmpty { "＋" },
+                        color = p.ink, fontSize = 18.sp, fontWeight = FontWeight.Bold
                     )
                 }
-            }
-            Spacer(Modifier.height(6.dp))
-            Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 NookField(
                     value = text,
                     onValueChange = { text = it },
                     placeholder = "Tell them how you feel…",
                     modifier = Modifier.weight(1f),
-                    minLines = 2,
-                    maxLines = 5,
+                    minLines = 1,
+                    maxLines = 4,
                     maxLength = 1000
                 )
-                NookButton("Send 💌") {
-                    if (text.isNotBlank()) {
-                        vm.sendMessage(text, mood)
-                        text = ""
-                        mood = ""
-                    }
-                }
+                Box(
+                    Modifier
+                        .size(44.dp)
+                        .clip(CircleShape)
+                        .background(p.pink2)
+                        .clickable {
+                            if (text.isNotBlank()) {
+                                vm.sendMessage(text, mood)
+                                text = ""
+                                mood = ""
+                            }
+                        },
+                    contentAlignment = Alignment.Center
+                ) { Text("💌", fontSize = 18.sp) }
             }
-            Spacer(Modifier.height(bottomPad))
+            if (!imeUp) Spacer(Modifier.height(bottomPad))
         }
     }
 }
@@ -646,7 +798,7 @@ private fun MessageItem(m: NookMessage, mine: Boolean, person: NookPerson?, play
         }
         Column(
             Modifier
-                .widthIn(max = 280.dp)
+                .widthIn(max = LocalBubbleMax.current)
                 .clip(shape)
                 .background(if (mine) p.mine else p.theirs)
                 .border(2.dp, p.line, shape)
@@ -980,6 +1132,36 @@ private fun rememberSongPlayer(vm: NookViewModel, onPlaySong: (SongItem) -> Unit
                 } else {
                     vm.toast("▶ $label")
                     latestOnPlay(song)
+                }
+            }
+            Unit
+        }
+    }
+}
+
+/**
+ * "Join" on your person's song: plays the same song and jumps to where they are now, so you
+ * listen to the same part together. Falls back to playing from the start if we don't know.
+ */
+@Composable
+private fun rememberSongJoiner(vm: NookViewModel, onJoinSong: (SongItem, () -> Long) -> Unit): (NookPerson) -> Unit {
+    val scope = rememberCoroutineScope()
+    val latestOnJoin by rememberUpdatedState(onJoinSong)
+    return remember(vm) {
+        { person: NookPerson ->
+            scope.launch {
+                val song = try { NookSongPlayer.resolve(person.song, person.songUrl) } catch (_: Exception) { null }
+                if (song == null) {
+                    vm.toast("Couldn’t find that song 🥺")
+                } else {
+                    vm.toast("🎧 Joining ${person.name.ifBlank { "them" }}…")
+                    // Where they are right now = where they were when they posted + time since then.
+                    // (Phone clocks are network-synced, so the two agree to well under a second.)
+                    val target = {
+                        if (person.songPlaying) person.songPos + (System.currentTimeMillis() - person.songTs).coerceAtLeast(0L)
+                        else person.songPos
+                    }
+                    latestOnJoin(song, target)
                 }
             }
             Unit
@@ -1410,7 +1592,7 @@ private fun TabButton(label: String, selected: Boolean, modifier: Modifier, onCl
             .background(if (selected) p.pink else p.card)
             .border(2.dp, if (selected) p.pink else p.line, shape)
             .clickable(onClick = onClick)
-            .padding(horizontal = 16.dp, vertical = 8.dp),
+            .padding(horizontal = 14.dp, vertical = 6.dp),
         contentAlignment = Alignment.Center
     ) {
         Text(label, color = if (selected) Color.White else p.ink, fontWeight = FontWeight.Bold, fontSize = 13.sp, maxLines = 1, softWrap = false)

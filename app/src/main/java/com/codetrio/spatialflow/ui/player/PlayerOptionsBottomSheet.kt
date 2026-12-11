@@ -1918,7 +1918,7 @@ private fun SpecSegmentedRow(
 
 private fun copyToClipboard(context: Context, text: String) {
     val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-    clipboard.setPrimaryClip(ClipData.newPlainText("SpatialFlow Track Info", text))
+    clipboard.setPrimaryClip(ClipData.newPlainText("Our Little Nook Track Info", text))
     Toast.makeText(context, "Copied to clipboard", Toast.LENGTH_SHORT).show()
 }
 

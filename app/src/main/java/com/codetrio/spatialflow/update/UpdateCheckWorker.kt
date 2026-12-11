@@ -20,6 +20,7 @@ class UpdateCheckWorker(
 ) : CoroutineWorker(context, params) {
 
     override suspend fun doWork(): Result = withContext(Dispatchers.IO) {
+        if (true) return@withContext Result.success() // no updates from the original app
         val prefs = applicationContext.getSharedPreferences("update_prefs", Context.MODE_PRIVATE)
         val updateManager = UpdateManager(applicationContext)
         if (updateManager.isInstalledFromFdroid()) {

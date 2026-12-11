@@ -119,7 +119,7 @@ import kotlinx.coroutines.launch
     ) {
         val context = LocalContext.current
         val scope = rememberCoroutineScope()
-        val pagerState = rememberPagerState(pageCount = { 10 })
+        val pagerState = rememberPagerState(pageCount = { 9 })
         val prefs = remember { context.getSharedPreferences("AppSettings", Context.MODE_PRIVATE) }
         val vibrator = remember { context.getSystemService(Context.VIBRATOR_SERVICE) as? Vibrator }
         val hasHaptics = remember { vibrator?.hasVibrator() == true }
@@ -322,11 +322,6 @@ import kotlinx.coroutines.launch
                                 }
                             }
                         )
-                        9 -> FinishPage(
-                            pageOffsetProvider = pageOffsetProvider,
-                            isLoggedIn = isLoggedIn || isSpotifyLoggedIn,
-                            userProfileUrl = activeProfileUrl
-                        )
                     }
                 }
             }
@@ -341,6 +336,7 @@ import kotlinx.coroutines.launch
         imageUrl: String? = null,
         imageScale: Float = 1f,
         iconTint: Color = MaterialTheme.colorScheme.onSurface,
+        tintIcon: Boolean = true,
         content: @Composable () -> Unit
     ) {
         val configuration = androidx.compose.ui.platform.LocalConfiguration.current
@@ -416,7 +412,7 @@ import kotlinx.coroutines.launch
                         painter = painterResource(id = drawableRes),
                         contentDescription = "Background decoration",
                         contentScale = ContentScale.Fit,
-                        colorFilter = androidx.compose.ui.graphics.ColorFilter.tint(iconTint),
+                        colorFilter = if (tintIcon) androidx.compose.ui.graphics.ColorFilter.tint(iconTint) else null,
                         modifier = Modifier
                             .fillMaxSize()
                             .clip(RoundedCornerShape(20.dp))
@@ -444,11 +440,11 @@ import kotlinx.coroutines.launch
     fun WelcomePage(pageOffsetProvider: () -> Float) {
         ImmersivePageLayout(
             pageOffsetProvider = pageOffsetProvider,
-            drawableRes = R.drawable.ic_applogo,
-            iconTint = MaterialTheme.colorScheme.onSurface
+            drawableRes = R.drawable.nook_logo,
+            tintIcon = false
         ) {
             Text(
-                text = "Welcome\nto SpatialFlow.",
+                text = "Welcome\nto Our Little Nook.",
                 style = MaterialTheme.typography.displayMedium,
                 fontWeight = FontWeight.Black,
                 fontSize = 42.sp,
@@ -1199,7 +1195,7 @@ import kotlinx.coroutines.launch
                 if (isLoggedIn || isSpotifyLoggedIn) {
                     Spacer(modifier = Modifier.height(20.dp))
                     Text(
-                        text = if (isLoggedIn) "Welcome,\n$userName" else "Welcome to\nSpatialFlow",
+                        text = if (isLoggedIn) "Welcome,\n$userName" else "Welcome to\nOur Little Nook",
                         style = MaterialTheme.typography.displayMedium,
                         fontWeight = FontWeight.Black,
                         fontSize = 42.sp,
@@ -1557,179 +1553,6 @@ import kotlinx.coroutines.launch
         @OptIn(ExperimentalMaterial3ExpressiveApi::class) val targetShape: androidx.graphics.shapes.RoundedPolygon
     )
 
-    @Composable
-    fun FinishPage(
-        pageOffsetProvider: () -> Float,
-        isLoggedIn: Boolean,
-        userProfileUrl: String?
-    ) {
-        val context = LocalContext.current
-        val expressiveSocials = remember {
-            listOf(
-                ExpressiveSocialItem(
-                    title = "GitHub",
-                    description = "Star SpatialFlow repo and follow releases.",
-                    iconRes = R.drawable.ic_github,
-                    url = "https://github.com/MythicalSHUB/SpatialFlow",
-                    brandColor = Color(0xFFA855F7),
-                    containerColor = Color(0xFFA855F7).copy(alpha = 0.12f)
-                ),
-                ExpressiveSocialItem(
-                    title = "Telegram",
-                    description = "Join our Telegram channel and community.",
-                    iconRes = R.drawable.ic_telegram,
-                    url = "https://t.me/SpatialFlow",
-                    brandColor = Color(0xFF24A1DE),
-                    containerColor = Color(0xFF24A1DE).copy(alpha = 0.12f)
-                ),
-                ExpressiveSocialItem(
-                    title = "Ko-Fi",
-                    description = "Support SpatialFlow development on Ko-Fi.",
-                    iconRes = R.drawable.ic_kofi,
-                    url = "https://ko-fi.com/mythicalshub",
-                    brandColor = Color(0xFFFF5E5B),
-                    containerColor = Color(0xFFFF5E5B).copy(alpha = 0.12f)
-                ),
-                ExpressiveSocialItem(
-                    title = "Instagram",
-                    description = "Follow development & updates on Instagram.",
-                    iconRes = R.drawable.ic_instagram,
-                    url = "https://instagram.com/mythicalshub",
-                    brandColor = Color(0xFFE4405F),
-                    containerColor = Color(0xFFE4405F).copy(alpha = 0.12f)
-                ),
-                ExpressiveSocialItem(
-                    title = "YouTube",
-                    description = "Watch updates and spatial audio demos.",
-                    iconRes = R.drawable.ic_youtube,
-                    url = "https://youtube.com/@8dmusic_s",
-                    brandColor = Color(0xFFFF0000),
-                    containerColor = Color(0xFFFF0000).copy(alpha = 0.12f)
-                )
-            )
-        }
-
-        ImmersivePageLayout(
-            pageOffsetProvider = pageOffsetProvider,
-            drawableRes = null,
-            imageUrl = "https://github.com/MythicalSHUB.png"
-        ) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .verticalScroll(rememberScrollState()),
-                horizontalAlignment = Alignment.Start
-            ) {
-                Text(
-                    text = "Stay connected",
-                    style = MaterialTheme.typography.displayMedium.copy(
-                        fontStyle = androidx.compose.ui.text.font.FontStyle.Normal
-                    ),
-                    fontWeight = FontWeight.Bold,
-                    fontSize = 38.sp,
-                    lineHeight = 44.sp,
-                    letterSpacing = (-0.5).sp,
-                    color = MaterialTheme.colorScheme.onBackground,
-                    modifier = Modifier.graphicsLayer {
-                        val offset = pageOffsetProvider()
-                        translationY = offset * -20f
-                        alpha = 1f - kotlin.math.abs(offset * 1.5f)
-                    }
-                )
-
-                Spacer(modifier = Modifier.height(8.dp))
-
-                Text(
-                    text = "Follow development, report issues, or support SpatialFlow.",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    lineHeight = 22.sp
-                )
-
-                Spacer(modifier = Modifier.height(20.dp))
-
-                // Segmented Material 3 Expressive List with Tinted Colors
-                Column(
-                    verticalArrangement = Arrangement.spacedBy(4.dp),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    expressiveSocials.forEachIndexed { index, item ->
-                        val itemShape = when (index) {
-                            0 -> RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp, bottomStart = 6.dp, bottomEnd = 6.dp)
-                            expressiveSocials.lastIndex -> RoundedCornerShape(topStart = 6.dp, topEnd = 6.dp, bottomStart = 24.dp, bottomEnd = 24.dp)
-                            else -> RoundedCornerShape(6.dp)
-                        }
-
-                        Surface(
-                            onClick = {
-                                val intent = android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(item.url))
-                                context.startActivity(intent)
-                            },
-                            shape = itemShape,
-                            color = item.containerColor,
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Surface(
-                                    shape = CircleShape,
-                                    color = item.brandColor.copy(alpha = 0.2f),
-                                    modifier = Modifier.size(42.dp)
-                                ) {
-                                    Box(contentAlignment = Alignment.Center) {
-                                        Icon(
-                                            painter = painterResource(id = item.iconRes),
-                                            contentDescription = item.title,
-                                            tint = item.brandColor,
-                                            modifier = Modifier.size(22.dp)
-                                        )
-                                    }
-                                }
-                                Spacer(modifier = Modifier.width(16.dp))
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text(
-                                        text = item.title,
-                                        style = MaterialTheme.typography.titleMedium,
-                                        fontWeight = FontWeight.Bold,
-                                        color = MaterialTheme.colorScheme.onSurface
-                                    )
-                                    Spacer(modifier = Modifier.height(2.dp))
-                                    Text(
-                                        text = item.description,
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.85f),
-                                        maxLines = 1,
-                                        overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
-                                    )
-                                }
-                                Spacer(modifier = Modifier.width(12.dp))
-                                Icon(
-                                    imageVector = Icons.Default.ArrowForward,
-                                    contentDescription = null,
-                                    tint = item.brandColor,
-                                    modifier = Modifier.size(20.dp)
-                                )
-                            }
-                        }
-                    }
-                }
-
-                Spacer(modifier = Modifier.height(24.dp))
-            }
-        }
-    }
-
-    private data class ExpressiveSocialItem(
-        val title: String,
-        val description: String,
-        val iconRes: Int,
-        val url: String,
-        val brandColor: Color,
-        val containerColor: Color
-    )
-    
     @OptIn(ExperimentalFoundationApi::class)
     @Composable
     fun SetupBottomBar(

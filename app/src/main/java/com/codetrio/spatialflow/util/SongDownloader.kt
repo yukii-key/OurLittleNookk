@@ -21,6 +21,12 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.async
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
+import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -32,6 +38,19 @@ object SongDownloader {
     private const val TAG = "SongDownloader"
     private const val CHANNEL_ID = "spatialflow_downloads"
     private val scope = CoroutineScope(Dispatchers.IO)
+
+    // A playlist used to start every song at once (dozens of connections + FFmpeg runs together).
+    // Now at most a few run at a time and the rest wait their turn.
+    private const val MAX_PARALLEL_DOWNLOADS = 3
+    private const val MAX_NETWORK_RETRIES = 3
+    private const val MIN_FREE_BYTES = 64L * 1024 * 1024
+    private const val CONNECT_TIMEOUT_MS = 15_000
+    private const val READ_TIMEOUT_MS = 20_000
+    private const val USER_AGENT = "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0 Mobile Safari/537.36"
+    private val downloadPermits = Semaphore(MAX_PARALLEL_DOWNLOADS)
+    /** Songs queued or running, so a second tap (or a playlist overlap) doesn't start a duplicate. */
+    private val activeJobs: MutableSet<String> = ConcurrentHashMap.newKeySet()
+    private val audioExtensions = listOf("m4a", "opus", "mp3", "flac")
 
     private val _downloadProgress = MutableStateFlow<Map<String, Int>>(emptyMap())
     val downloadProgress: StateFlow<Map<String, Int>> = _downloadProgress.asStateFlow()
@@ -99,7 +118,9 @@ object SongDownloader {
         context: Context, 
         song: SongItem, 
         customSubFolder: String? = null, 
-        overrideFormat: String? = null
+        overrideFormat: String? = null,
+        /** Batch downloads pass true so a playlist doesn't spam one snackbar per song. */
+        quiet: Boolean = false
     ) {
         val videoId = song.videoId
         if (videoId.isNullOrEmpty()) {
@@ -111,18 +132,28 @@ object SongDownloader {
         val cleanTitleStr = cleanTitle(song.title)
         val cleanArtistStr = cleanArtist(song.artist)
 
-        if (customSubFolder == null) {
+        val jobKey = "$videoId|${customSubFolder.orEmpty()}"
+        if (!activeJobs.add(jobKey)) {
+            if (!quiet) com.codetrio.spatialflow.ui.SnackbarController.showMessage("Already downloading: $cleanTitleStr")
+            return
+        }
+        val fileTag = "${videoId}_${jobKey.hashCode().toUInt()}"
+        val tempDownloadFile = File(context.cacheDir, "temp_download_$fileTag.tmp")
+        val tempArtFile = File(context.cacheDir, "temp_art_$fileTag.jpg")
+
+        if (customSubFolder == null && !quiet) {
             com.codetrio.spatialflow.ui.SnackbarController.showMessage("Extracting and starting download: $cleanTitleStr")
         }
 
         scope.launch {
-            _downloadProgress.value += (videoId to 0)
+            _downloadProgress.update { it + (videoId to 0) } // shows as queued until a slot frees up
             try {
+              downloadPermits.withPermit {
                 val prefs = context.getSharedPreferences("AppSettings", Context.MODE_PRIVATE)
                 val wifiOnly = prefs.getBoolean("wifi_only_download", false)
                 if (wifiOnly && !isWifiConnected(context)) {
                     cancelNotification(context, notificationId)
-                    _downloadProgress.value -= videoId
+                    _downloadProgress.update { it - videoId }
                     withContext(Dispatchers.Main) {
                         com.codetrio.spatialflow.ui.SnackbarController.showMessage("Download paused: Wi-Fi only mode enabled")
                     }
@@ -179,7 +210,7 @@ object SongDownloader {
 
                 if (streamUrl == null) {
                     cancelNotification(context, notificationId)
-                    _downloadProgress.value -= videoId
+                    _downloadProgress.update { it - videoId }
                     withContext(Dispatchers.Main) {
                         com.codetrio.spatialflow.ui.SnackbarController.showMessage("Failed to extract download URL for $cleanTitleStr")
                     }
@@ -198,87 +229,58 @@ object SongDownloader {
                                    streamUrlLower.contains("itag=250") ||
                                    streamUrlLower.contains("itag=249"))
 
-                // Create temp download file
-                val tempDownloadFile = File(context.cacheDir, "temp_download_${videoId}.tmp")
-                val url = URL(streamUrl)
-                val connection = url.openConnection() as HttpURLConnection
-                connection.connect()
-
-                if (connection.responseCode != HttpURLConnection.HTTP_OK) {
+                if (context.cacheDir.usableSpace < MIN_FREE_BYTES) {
                     cancelNotification(context, notificationId)
-                    _downloadProgress.value -= videoId
+                    _downloadProgress.update { it - videoId }
                     withContext(Dispatchers.Main) {
-                        com.codetrio.spatialflow.ui.SnackbarController.showMessage("Download server error: HTTP ${connection.responseCode}")
+                        com.codetrio.spatialflow.ui.SnackbarController.showMessage("Not enough free storage to download $cleanTitleStr")
                     }
                     return@launch
                 }
 
-                val totalBytes = connection.contentLength
-                connection.inputStream.use { input ->
-                    FileOutputStream(tempDownloadFile).use { output ->
-                        val buffer = ByteArray(8192)
-                        var bytesRead: Int
-                        var downloadedBytes = 0
-                        var lastProgressUpdate = 0L
+                val cleanAlbumStr = cleanAlbum(song.title)
 
-                        while (input.read(buffer).also { bytesRead = it } != -1) {
-                            output.write(buffer, 0, bytesRead)
-                            downloadedBytes += bytesRead
+                // Cover art and lyrics used to be fetched one after the other AFTER the audio finished
+                // (lyrics could add up to 8 s per song). They now load while the audio downloads.
+                val artworkDeferred = async(Dispatchers.IO) {
+                    runCatching { fetchArtwork(context, song, tempArtFile) }.getOrNull()
+                }
+                val lyricsDeferred = async(Dispatchers.IO) {
+                    if (offlineLyrics) runCatching { fetchLyrics(context, song, cleanTitleStr, cleanArtistStr, cleanAlbumStr) }.getOrDefault("") else ""
+                }
 
-                            if (totalBytes > 0) {
-                                val progress = ((downloadedBytes.toFloat() / totalBytes) * 100).toInt()
-                                if (_downloadProgress.value[videoId] != progress) {
-                                    _downloadProgress.value += (videoId to progress)
-                                }
-                                val now = System.currentTimeMillis()
-                                if (now - lastProgressUpdate > 400) { // Throttle updates to every 400ms for fluid CPU performance
-                                    lastProgressUpdate = now
-                                    updateNotification(context, cleanTitleStr, progress, notificationId)
-                                }
-                            }
+                var lastProgressUpdate = 0L
+                tempDownloadFile.delete() // never resume a leftover from an older run (could be another format)
+                try {
+                downloadToFile(streamUrl, tempDownloadFile) { downloaded, total ->
+                    if (total > 0) {
+                        val progress = ((downloaded.toDouble() / total) * 100).toInt().coerceIn(0, 100)
+                        if (_downloadProgress.value[videoId] != progress) {
+                            _downloadProgress.update { it + (videoId to progress) }
+                        }
+                        val now = System.currentTimeMillis()
+                        if (now - lastProgressUpdate > 400) { // throttle notification updates
+                            lastProgressUpdate = now
+                            updateNotification(context, cleanTitleStr, progress, notificationId)
                         }
                     }
                 }
 
-                // Load, auto-crop 1:1, and compress thumbnail to a temp file
-                var artworkFile: File? = null
-                val artworkUrl = song.getAlbumArtUri()?.toString()
-                    ?: song.thumbnailUrl
-                    ?: song.videoId?.let { "https://i.ytimg.com/vi/$it/hqdefault.jpg" }
-
-                if (!artworkUrl.isNullOrEmpty() && !artworkUrl.startsWith("content://")) {
-                    try {
-                        val future = Glide.with(context)
-                            .asBitmap()
-                            .load(artworkUrl)
-                            .submit()
-                        val originalBitmap = future.get()
-                        if (originalBitmap != null) {
-                            val size = originalBitmap.width.coerceAtMost(originalBitmap.height)
-                            val x = (originalBitmap.width - size) / 2
-                            val y = (originalBitmap.height - size) / 2
-                            val croppedBitmap = Bitmap.createBitmap(originalBitmap, x, y, size, size)
-                            
-                            val artFile = File(context.cacheDir, "temp_art_${videoId}.jpg")
-                            FileOutputStream(artFile).use { fos ->
-                                croppedBitmap.compress(Bitmap.CompressFormat.JPEG, 95, fos)
-                            }
-                            artworkFile = artFile
-                            Log.d(TAG, "Thumbnail successfully cropped and saved to ${artFile.absolutePath}")
-                        }
-                    } catch (e: Exception) {
-                        Log.e(TAG, "Failed to fetch and crop thumbnail from $artworkUrl", e)
-                    }
+                } catch (e: Throwable) {
+                    artworkDeferred.cancel() // don't leave the side fetches running after a failure
+                    lyricsDeferred.cancel()
+                    throw e
                 }
+
+                val artworkFile: File? = artworkDeferred.await()
+                val embeddedLyricsText: String = lyricsDeferred.await()
 
                 val isMp3 = !isFlacSource && preferredFormat.equals("MP3", ignoreCase = true)
                 val isFlac = isFlacSource || preferredFormat.equals("FLAC", ignoreCase = true)
                 val ext = if (isFlac) "flac" else if (isMp3) "mp3" else "opus"
                 val fileName = "$cleanTitleStr - $cleanArtistStr.$ext"
-                val targetSubFolder = customSubFolder ?: "SpatialFlow/Songs"
+                val targetSubFolder = customSubFolder ?: "Our Little Nook/Songs"
                 val outputFile = AudioFileManager.createOutputFile(context, fileName, targetSubFolder)
-                val cleanAlbumStr = cleanAlbum(song.title)
-
                 val pictureBase64: String = artworkFile?.let { art ->
                     try {
                         val jpegBytes = art.readBytes()
@@ -303,52 +305,6 @@ object SongDownloader {
                         ""
                     }
                 } ?: ""
-
-                var embeddedLyricsText = ""
-                if (offlineLyrics) {
-                    val cachedLyrics = com.codetrio.spatialflow.data.lyrics.engine.LyricsHelper.getSingle(cleanTitleStr, cleanArtistStr)
-                    if (!cachedLyrics.isNullOrBlank()) {
-                        embeddedLyricsText = cachedLyrics
-                        Log.d(TAG, "Using cached lyrics for $cleanTitleStr")
-                    } else {
-                        try {
-                            val latch = java.util.concurrent.CountDownLatch(1)
-                            val manager = com.codetrio.spatialflow.data.lyrics.engine.LyricsFetchManager.getInstance(context)
-                            manager.fetchLyrics(
-                                title = cleanTitleStr,
-                                artist = cleanArtistStr,
-                                album = cleanAlbumStr,
-                                durationMs = song.duration,
-                                filePath = "",
-                                callback = object : com.codetrio.spatialflow.data.lyrics.engine.LyricsFetchManager.LyricsCallback {
-                                    override fun onLyricsFound(result: com.codetrio.spatialflow.data.lyrics.LyricsResult) {
-                                        val text = result.syncedLyrics ?: result.plainLyrics
-                                        if (!text.isNullOrBlank()) {
-                                            embeddedLyricsText = text
-                                        }
-                                        latch.countDown()
-                                    }
-
-                                    override fun onLyricsUpgraded(betterResult: com.codetrio.spatialflow.data.lyrics.LyricsResult) {
-                                        onLyricsFound(betterResult)
-                                    }
-
-                                    override fun onLyricsNotFound(reason: String) {
-                                        latch.countDown()
-                                    }
-
-                                    override fun onInstrumental() {
-                                        latch.countDown()
-                                    }
-                                },
-                                videoId = song.videoId
-                            )
-                            latch.await(8, java.util.concurrent.TimeUnit.SECONDS)
-                        } catch (e: Exception) {
-                            Log.w(TAG, "Lyrics pre-fetch timed out or failed for $cleanTitleStr", e)
-                        }
-                    }
-                }
 
                 val ffmpegArgs = when {
                     isFlac -> {
@@ -412,37 +368,43 @@ object SongDownloader {
                 // Show completion status
                 showFinishedNotification(context, cleanTitleStr, cleanArtistStr, notificationId)
 
-                _downloadProgress.value -= videoId
+                _downloadProgress.update { it - videoId }
                 val formatLabel = if (isFlac) "Lossless FLAC" else ext.uppercase()
-                withContext(Dispatchers.Main) {
+                if (!quiet) withContext(Dispatchers.Main) {
                     com.codetrio.spatialflow.ui.SnackbarController.showMessage(
                         "Downloaded ($formatLabel): $cleanTitleStr",
                         iconResId = R.drawable.ic_downloaded
                     )
                 }
 
+              } // withPermit
             } catch (e: Exception) {
-                _downloadProgress.value -= videoId
+                _downloadProgress.update { it - videoId }
                 Log.e(TAG, "Download failed for ${song.title}", e)
                 cancelNotification(context, notificationId)
                 withContext(Dispatchers.Main) {
                     com.codetrio.spatialflow.ui.SnackbarController.showMessage("Download failed: ${e.message}")
                 }
+            } finally {
+                // Always clean up, including after failures (leftovers used to pile up in the cache).
+                try { tempDownloadFile.delete() } catch (_: Exception) {}
+                try { tempArtFile.delete() } catch (_: Exception) {}
+                activeJobs.remove(jobKey)
             }
         }
     }
 
     fun downloadPlaylist(context: Context, songs: List<SongItem>) {
-        val downloadable = songs.filter { !it.videoId.isNullOrEmpty() && !isSongDownloaded(context, it) }
-        if (downloadable.isEmpty()) {
-            com.codetrio.spatialflow.ui.SnackbarController.showMessage("All tracks in playlist are already downloaded")
-            return
-        }
-        com.codetrio.spatialflow.ui.SnackbarController.showMessage("Queuing ${downloadable.size} tracks for download")
         scope.launch {
-            downloadable.forEach { song ->
-                downloadSong(context, song)
+            // The "already downloaded?" check hits MediaStore for every song; it used to run on the UI thread.
+            val downloadable = songs.filter { !it.videoId.isNullOrEmpty() && !isSongDownloaded(context, it) }
+            withContext(Dispatchers.Main) {
+                com.codetrio.spatialflow.ui.SnackbarController.showMessage(
+                    if (downloadable.isEmpty()) "All tracks in playlist are already downloaded"
+                    else "Queuing ${downloadable.size} tracks for download"
+                )
             }
+            downloadable.forEach { song -> downloadSong(context, song, quiet = true) }
         }
     }
 
@@ -502,7 +464,8 @@ object SongDownloader {
         val fileNames = listOf(
             "$cleanTitleStr - $cleanArtistStr.m4a",
             "$cleanTitleStr - $cleanArtistStr.opus",
-            "$cleanTitleStr - $cleanArtistStr.mp3"
+            "$cleanTitleStr - $cleanArtistStr.mp3",
+            "$cleanTitleStr - $cleanArtistStr.flac"
         )
 
         for (fileName in fileNames) {
@@ -543,7 +506,8 @@ object SongDownloader {
         val fileNames = listOf(
             "$cleanTitleStr - $cleanArtistStr.m4a",
             "$cleanTitleStr - $cleanArtistStr.opus",
-            "$cleanTitleStr - $cleanArtistStr.mp3"
+            "$cleanTitleStr - $cleanArtistStr.mp3",
+            "$cleanTitleStr - $cleanArtistStr.flac"
         )
 
         for (fileName in fileNames) {
@@ -601,11 +565,21 @@ object SongDownloader {
             val fileInDownloads = File(downloadsDir, cleanName)
             val fileInMusicSongs = File(musicSongsDir, cleanName)
 
-            if (fileInSongs.exists()) return Uri.fromFile(fileInSongs)
-            if (fileInDownloads.exists()) return Uri.fromFile(fileInDownloads)
-            if (fileInMusicSongs.exists()) return Uri.fromFile(fileInMusicSongs)
+            // exists() is true even for files scoped storage won't let us open (e.g. left by an
+            // earlier install or another app), which made playback fail with EACCES. Only offer
+            // a file we can actually open; otherwise the song streams normally.
+            for (f in listOf(fileInSongs, fileInDownloads, fileInMusicSongs)) {
+                if (f.exists() && f.length() > 0 && isReadable(f)) return Uri.fromFile(f)
+            }
         }
         return null
+    }
+
+    private fun isReadable(f: File): Boolean = try {
+        f.canRead() && java.io.FileInputStream(f).use { true }
+    } catch (e: Exception) {
+        Log.w(TAG, "Offline file exists but can't be opened, ignoring: ${f.absolutePath} (${e.message})")
+        false
     }
 
     fun getDownloadedSongsCount(context: Context): Int {
@@ -615,8 +589,8 @@ object SongDownloader {
     fun getDownloadedStorageBytes(context: Context): Long {
         var total = 0L
         val projection = arrayOf(MediaStore.Audio.Media.SIZE)
-        val selection = "(${MediaStore.Audio.Media.DATA} LIKE ? OR ${MediaStore.Audio.Media.DISPLAY_NAME} LIKE ?) AND (${MediaStore.Audio.Media.DISPLAY_NAME} LIKE ? OR ${MediaStore.Audio.Media.DISPLAY_NAME} LIKE ? OR ${MediaStore.Audio.Media.DISPLAY_NAME} LIKE ?)"
-        val selectionArgs = arrayOf("%SpatialFlow%", "%SpatialFlow%", "%.m4a", "%.opus", "%.mp3")
+        val selection = "(${MediaStore.Audio.Media.DATA} LIKE ? OR ${MediaStore.Audio.Media.DISPLAY_NAME} LIKE ?) AND (${MediaStore.Audio.Media.DISPLAY_NAME} LIKE ? OR ${MediaStore.Audio.Media.DISPLAY_NAME} LIKE ? OR ${MediaStore.Audio.Media.DISPLAY_NAME} LIKE ? OR ${MediaStore.Audio.Media.DISPLAY_NAME} LIKE ?)"
+        val selectionArgs = arrayOf("%Our Little Nook%", "%Our Little Nook%", "%.m4a", "%.opus", "%.mp3", "%.flac")
         try {
             context.contentResolver.query(
                 MediaStore.Audio.Media.EXTERNAL_CONTENT_URI,
@@ -660,8 +634,8 @@ object SongDownloader {
             MediaStore.Audio.Media.DATA,
             MediaStore.Audio.Media.DISPLAY_NAME
         )
-        val selection = "(${MediaStore.Audio.Media.DATA} LIKE ? OR ${MediaStore.Audio.Media.DISPLAY_NAME} LIKE ?) AND (${MediaStore.Audio.Media.DISPLAY_NAME} LIKE ? OR ${MediaStore.Audio.Media.DISPLAY_NAME} LIKE ? OR ${MediaStore.Audio.Media.DISPLAY_NAME} LIKE ?)"
-        val selectionArgs = arrayOf("%SpatialFlow%", "%SpatialFlow%", "%.m4a", "%.opus", "%.mp3")
+        val selection = "(${MediaStore.Audio.Media.DATA} LIKE ? OR ${MediaStore.Audio.Media.DISPLAY_NAME} LIKE ?) AND (${MediaStore.Audio.Media.DISPLAY_NAME} LIKE ? OR ${MediaStore.Audio.Media.DISPLAY_NAME} LIKE ? OR ${MediaStore.Audio.Media.DISPLAY_NAME} LIKE ? OR ${MediaStore.Audio.Media.DISPLAY_NAME} LIKE ?)"
+        val selectionArgs = arrayOf("%Our Little Nook%", "%Our Little Nook%", "%.m4a", "%.opus", "%.mp3", "%.flac")
         try {
             context.contentResolver.query(
                 MediaStore.Audio.Media.EXTERNAL_CONTENT_URI,
@@ -723,7 +697,8 @@ object SongDownloader {
                 dir.listFiles { _, name -> 
                     name.endsWith(".m4a", ignoreCase = true) || 
                     name.endsWith(".opus", ignoreCase = true) || 
-                    name.endsWith(".mp3", ignoreCase = true) 
+                    name.endsWith(".mp3", ignoreCase = true) || 
+                    name.endsWith(".flac", ignoreCase = true)
                 }?.forEach { file ->
                     if (!seenPathsAndNames.contains(file.absolutePath)) {
                         val nameWithoutExt = file.nameWithoutExtension
@@ -780,7 +755,8 @@ object SongDownloader {
         val fileNames = listOf(
             "$cleanTitleStr - $cleanArtistStr.m4a",
             "$cleanTitleStr - $cleanArtistStr.opus",
-            "$cleanTitleStr - $cleanArtistStr.mp3"
+            "$cleanTitleStr - $cleanArtistStr.mp3",
+            "$cleanTitleStr - $cleanArtistStr.flac"
         )
         for (fileName in fileNames) {
             val cleanName = fileName.replace(Regex("[^a-zA-Z0-9._\\s()\\[\\]-]"), "_")
@@ -951,7 +927,7 @@ object SongDownloader {
             return
         }
         val cleanPlaylistName = playlistTitle.replace(Regex("[^a-zA-Z0-9._\\s-]"), "_").trim()
-        val subFolder = "SpatialFlow/Playlists/$cleanPlaylistName"
+        val subFolder = "Our Little Nook/Playlists/$cleanPlaylistName"
         com.codetrio.spatialflow.ui.SnackbarController.showMessage("Starting batch download: ${songs.size} songs from '$playlistTitle' ($format)")
         
         scope.launch {
@@ -960,9 +936,133 @@ object SongDownloader {
                     context = context,
                     song = song,
                     customSubFolder = subFolder,
-                    overrideFormat = format
+                    overrideFormat = format,
+                    quiet = true
                 )
             }
         }
+    }
+
+    // ---------------------------------------------------------------------------------------------
+    // Helpers
+    // ---------------------------------------------------------------------------------------------
+
+    private class HttpStatusException(val code: Int) : java.io.IOException("Download server error: HTTP $code")
+
+    /**
+     * Downloads [streamUrl] into [dest] with timeouts and up to [MAX_NETWORK_RETRIES] retries.
+     * A retry resumes where the connection dropped when the server supports it, otherwise restarts.
+     * Before, there were no timeouts at all (a stalled connection hung forever) and no retry.
+     */
+    private suspend fun downloadToFile(
+        streamUrl: String,
+        dest: File,
+        onProgress: (downloaded: Long, total: Long) -> Unit
+    ) {
+        var attempt = 0
+        while (true) {
+            try {
+                downloadAttempt(streamUrl, dest, onProgress)
+                return
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: HttpStatusException) {
+                // 4xx means the link expired or is refused: retrying the same URL won't help.
+                if (e.code < 500 || attempt >= MAX_NETWORK_RETRIES) throw e
+            } catch (e: java.io.IOException) {
+                if (attempt >= MAX_NETWORK_RETRIES) throw e
+            }
+            attempt++
+            Log.w(TAG, "Download interrupted, retry $attempt/$MAX_NETWORK_RETRIES (have ${dest.length()} bytes)")
+            delay(1000L * attempt)
+        }
+    }
+
+    private fun downloadAttempt(streamUrl: String, dest: File, onProgress: (Long, Long) -> Unit) {
+        val have = if (dest.exists()) dest.length() else 0L
+        val connection = URL(streamUrl).openConnection() as HttpURLConnection
+        try {
+            connection.connectTimeout = CONNECT_TIMEOUT_MS
+            connection.readTimeout = READ_TIMEOUT_MS
+            connection.setRequestProperty("User-Agent", USER_AGENT)
+            if (have > 0) connection.setRequestProperty("Range", "bytes=$have-")
+            connection.connect()
+
+            val code = connection.responseCode
+            if (code == 416 && have > 0) { // our partial file doesn't line up with the server: start over
+                dest.delete()
+                throw java.io.IOException("Resume rejected, restarting")
+            }
+            val resuming = have > 0 && code == HttpURLConnection.HTTP_PARTIAL
+            if (code != HttpURLConnection.HTTP_OK && !resuming) throw HttpStatusException(code)
+
+            val length = connection.contentLengthLong // -1 when unknown
+            val total = if (length < 0) -1L else if (resuming) have + length else length
+            var downloaded = if (resuming) have else 0L
+
+            connection.inputStream.use { input ->
+                FileOutputStream(dest, resuming).use { output ->
+                    val buffer = ByteArray(64 * 1024) // was 8 KB: 8x fewer read/write calls
+                    while (true) {
+                        val read = input.read(buffer)
+                        if (read == -1) break
+                        output.write(buffer, 0, read)
+                        downloaded += read
+                        onProgress(downloaded, total)
+                    }
+                }
+            }
+            if (total > 0 && downloaded < total) throw java.io.IOException("Connection closed early ($downloaded of $total bytes)")
+        } finally {
+            connection.disconnect()
+        }
+    }
+
+    /** Fetches the cover, crops it square and saves it to [out]. Returns null if there is none. */
+    private fun fetchArtwork(context: Context, song: SongItem, out: File): File? {
+        val artworkUrl = song.getAlbumArtUri()?.toString()
+            ?: song.thumbnailUrl
+            ?: song.videoId?.let { "https://i.ytimg.com/vi/$it/hqdefault.jpg" }
+        if (artworkUrl.isNullOrEmpty() || artworkUrl.startsWith("content://")) return null
+        return try {
+            val original = Glide.with(context).asBitmap().load(artworkUrl).submit().get(15, java.util.concurrent.TimeUnit.SECONDS)
+            val size = original.width.coerceAtMost(original.height)
+            val cropped = Bitmap.createBitmap(original, (original.width - size) / 2, (original.height - size) / 2, size, size)
+            FileOutputStream(out).use { cropped.compress(Bitmap.CompressFormat.JPEG, 95, it) }
+            out
+        } catch (e: Exception) {
+            Log.e(TAG, "Failed to fetch and crop thumbnail from $artworkUrl", e)
+            null
+        }
+    }
+
+    /** Cached lyrics if we have them, otherwise a fetch that waits at most 8 s. Empty if none. */
+    private fun fetchLyrics(context: Context, song: SongItem, title: String, artist: String, album: String): String {
+        val cached = com.codetrio.spatialflow.data.lyrics.engine.LyricsHelper.getSingle(title, artist)
+        if (!cached.isNullOrBlank()) return cached
+
+        var found = ""
+        val latch = java.util.concurrent.CountDownLatch(1)
+        val manager = com.codetrio.spatialflow.data.lyrics.engine.LyricsFetchManager.getInstance(context)
+        manager.fetchLyrics(
+            title = title,
+            artist = artist,
+            album = album,
+            durationMs = song.duration,
+            filePath = "",
+            callback = object : com.codetrio.spatialflow.data.lyrics.engine.LyricsFetchManager.LyricsCallback {
+                override fun onLyricsFound(result: com.codetrio.spatialflow.data.lyrics.LyricsResult) {
+                    val text = result.syncedLyrics ?: result.plainLyrics
+                    if (!text.isNullOrBlank()) found = text
+                    latch.countDown()
+                }
+                override fun onLyricsUpgraded(betterResult: com.codetrio.spatialflow.data.lyrics.LyricsResult) = onLyricsFound(betterResult)
+                override fun onLyricsNotFound(reason: String) { latch.countDown() }
+                override fun onInstrumental() { latch.countDown() }
+            },
+            videoId = song.videoId
+        )
+        latch.await(8, java.util.concurrent.TimeUnit.SECONDS)
+        return found
     }
 }

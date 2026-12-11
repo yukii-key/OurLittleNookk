@@ -12,10 +12,12 @@ import com.codetrio.spatialflow.model.SongItem
  */
 object NookSongPlayer {
 
-    private val idRegex = Regex("[?&]v=([A-Za-z0-9_-]{11})")
+    // Take the whole id up to the next "&" or "#". It used to grab exactly 11 characters, which cut
+    // longer ids short and sent the player to a video that doesn't exist (it then never started).
+    private val idRegex = Regex("[?&]v=([A-Za-z0-9_-]{6,40})(?=[&#]|$)")
 
     suspend fun resolve(label: String, link: String): SongItem? {
-        val id = idRegex.find(link)?.groupValues?.getOrNull(1)
+        val id = idRegex.find(link)?.groupValues?.getOrNull(1) ?: NookLinks.extractVideoId(link)
         if (id != null) {
             val parts = label.split(" – ", limit = 2)
             val title = parts.firstOrNull()?.trim().orEmpty().ifEmpty { label }

@@ -51,7 +51,7 @@ object MlsLosslessProvider {
 
         val request = Request.Builder()
             .url(url)
-            .header("User-Agent", "SpatialFlow/${BuildConfig.VERSION_NAME} (Android)")
+            .header("User-Agent", "Our Little Nook/${BuildConfig.VERSION_NAME} (Android)")
             .header("Accept", "application/json")
             .get()
             .build()
@@ -111,7 +111,7 @@ object MlsLosslessProvider {
 
                     val request = Request.Builder()
                         .url(url)
-                        .header("User-Agent", "SpatialFlow/${BuildConfig.VERSION_NAME} (Android)")
+                        .header("User-Agent", "Our Little Nook/${BuildConfig.VERSION_NAME} (Android)")
                         .header("Accept", "application/json")
                         .get()
                         .build()
